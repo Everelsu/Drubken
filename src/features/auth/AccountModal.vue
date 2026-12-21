@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Upload, X } from 'lucide-vue-next'
+import { Eye, EyeOff, Upload, X } from 'lucide-vue-next'
 import NewModal from '@/shared/ui/NewModal.vue'
 import Input from '@/shared/ui/Input.vue'
 import Button from '@/shared/ui/Button.vue'
@@ -31,6 +31,7 @@ const mode = ref<'login' | 'register'>('login')
 
 const loginInput = ref('')
 const passwordInput = ref('')
+const showPassword = ref(false)
 const nameInput = ref('')
 const sbpInput = ref('')
 const avatarUrl = ref<string | null>(null)
@@ -51,6 +52,7 @@ function open(initialMode: 'login' | 'register' = 'login') {
     avatarColor.value = user.value.avatarColor || AVATAR_SWATCHES[0]
   } else {
     passwordInput.value = ''
+    showPassword.value = false
     avatarUrl.value = null
     avatarColor.value = AVATAR_SWATCHES[0]
   }
@@ -304,11 +306,24 @@ defineExpose({ open, close })
           <Input
             id="auth-pass"
             v-model="passwordInput"
-            type="password"
+            :type="showPassword ? 'text' : 'password'"
             size="medium"
             placeholder="Минимум 4 символа"
             :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-          />
+          >
+            <template #trailing>
+              <button
+                type="button"
+                tabindex="-1"
+                :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'"
+                class="text-secondary hover:text-contrast p-0.5 rounded transition-colors duration-150 flex items-center"
+                @click="showPassword = !showPassword"
+              >
+                <EyeOff v-if="showPassword" class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
+                <Eye v-else class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
+              </button>
+            </template>
+          </Input>
         </div>
 
         <div v-if="mode === 'register'" class="flex flex-col gap-1.5">
