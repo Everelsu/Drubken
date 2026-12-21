@@ -159,7 +159,7 @@ function handleSlapEvent(ev: SlapAdminEvent) {
   }
 }
 
-async function checkPendingSlaps(roomCode: string, participantId: string) {
+async function checkPendingSlaps(roomCode: string, participantId: string, offlineMode = false) {
   try {
     const res = await api.getPendingSlaps(roomCode, participantId)
     if (res.cooldownUntil > Date.now()) {
@@ -168,7 +168,7 @@ async function checkPendingSlaps(roomCode: string, participantId: string) {
     if (res.totalCount > 0) {
       triggerAdminShake({
         totalCount: res.totalCount,
-        offline: true,
+        offline: offlineMode || res.totalCount > 1,
         byAttacker: res.byAttacker,
       })
       await api.ackSlaps(roomCode, participantId, res.ids)
@@ -183,7 +183,7 @@ async function handleSlapAdmin() {
   slapping.value = true
   try {
     const res = await api.slapAdmin(code.value, currentParticipant.value?.id)
-    syncSlapCooldown(res.cooldownUntil)
+    handleSlapEvent(res.event)
   } catch (err) {
     const msg = err instanceof Error ? err.message : ''
     const match = msg.match(/(\d+)/)
@@ -246,7 +246,7 @@ async function loadRoom(roomCode: string) {
         await joinAsAccountUser(roomCode)
       }
       if (session.value) {
-        void checkPendingSlaps(roomCode, session.value.participantId)
+        void checkPendingSlaps(roomCode, session.value.participantId, true)
       }
       await consumeBookmarkletQuery()
     }
@@ -257,6 +257,11 @@ async function loadRoom(roomCode: string) {
         snapshot.value = fresh
       },
       handleSlapEvent,
+      () => {
+        if (session.value) {
+          void checkPendingSlaps(roomCode, session.value.participantId, false)
+        }
+      },
     )
   } catch {
     notFound.value = true

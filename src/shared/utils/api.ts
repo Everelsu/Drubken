@@ -452,27 +452,47 @@ export const api = {
   subscribeParty(
     code: string,
     onSnapshot: (snapshot: PartySnapshot) => void,
-    onSlap?: (event: SlapAdminEvent) => void,
+    _onSlap?: (event: SlapAdminEvent) => void,
+    onPollTick?: () => void,
   ): () => void {
-    const es = new EventSource(`/api/parties/${encodeURIComponent(code)}/events`)
-    es.addEventListener('snapshot', (event) => {
+    let stopped = false
+    let inFlight = false
+    let lastHash = ''
+
+    const poll = async () => {
+      if (stopped || inFlight) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      inFlight = true
       try {
-        const parsed = JSON.parse((event as MessageEvent).data) as PartySnapshot
-        onSnapshot(parsed)
-      } catch {
-        // ignore malformed frame
-      }
-    })
-    if (onSlap) {
-      es.addEventListener('slap', (event) => {
-        try {
-          const parsed = JSON.parse((event as MessageEvent).data) as SlapAdminEvent
-          onSlap(parsed)
-        } catch {
-          // ignore malformed frame
+        const fresh = await request<PartySnapshot>(`/api/parties/${encodeURIComponent(code)}`)
+        const nextHash = JSON.stringify(fresh)
+        if (nextHash !== lastHash) {
+          lastHash = nextHash
+          onSnapshot(fresh)
         }
-      })
+        onPollTick?.()
+      } catch {
+        // ignore transient network glitches
+      } finally {
+        inFlight = false
+      }
     }
-    return () => es.close()
+
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 2500)
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void poll()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   },
 }
