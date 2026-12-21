@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Drubken — В корзину с КБ, Бристоля и Пятёрочки",
+  "version": "0.4.0",
+  "description": "Автоматически подхватывает аккаунт (или гостя) и комнаты Drubken и добавляет товары с названием, ценой и картинкой со страниц КБ, Бристоля и Пятёрочки.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "drubken@drubken.local",
+      "strict_min_version": "109.0"
+    },
+    "gecko_android": {}
+  },
+  "permissions": ["storage", "tabs", "scripting"],
+  "host_permissions": [
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Drubken"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://krasnoeibeloe.ru/*",
+        "https://*.krasnoeibeloe.ru/*",
+        "https://bristol.ru/*",
+        "https://*.bristol.ru/*",
+        "https://5ka.ru/*",
+        "https://*.5ka.ru/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["drubken-sync.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

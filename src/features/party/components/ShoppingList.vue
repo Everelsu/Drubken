@@ -1,0 +1,464 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ArrowDownUp, Check, ExternalLink, Minus, Plus, ThumbsUp, Trash2 } from 'lucide-vue-next'
+import Button from '@/shared/ui/Button.vue'
+import IconButton from '@/shared/ui/IconButton.vue'
+import StoreBadge from '@/shared/ui/StoreBadge.vue'
+import {
+  STORES,
+  STORE_ORDER,
+  type ItemRecord,
+  type ItemStatus,
+  type ItemUnit,
+  type ParticipantRecord,
+  type StoreId,
+} from '@/shared/types/party'
+import { formatItemTime, formatRub } from '@/shared/utils/format'
+import { calcItemLineTotal, type SplitSummary } from '@/shared/utils/bill-split'
+
+const props = defineProps<{
+  items: ItemRecord[]
+  participants: ParticipantRecord[]
+  currentParticipantId: string | null
+  summary: SplitSummary
+}>()
+
+const emit = defineEmits<{
+  updateItem: [
+    itemId: string,
+    patch: {
+      quantity?: number
+      unit?: ItemUnit
+      price?: number
+      status?: ItemStatus
+      purchased?: boolean
+      paidBy?: string | null
+    },
+  ]
+  voteItem: [itemId: string]
+  deleteItem: [itemId: string]
+  openProfile: [participant: ParticipantRecord]
+}>()
+
+const selectedStore = ref<'all' | StoreId>('all')
+const selectedAuthor = ref<'all' | string>('all')
+const timeOrder = ref<'newest' | 'oldest'>('newest')
+const editingPriceId = ref<string | null>(null)
+const editingPriceVal = ref<string>('')
+
+const participantMap = computed(() => {
+  const map = new Map<string, ParticipantRecord>()
+  for (const p of props.participants) {
+    map.set(p.id, p)
+  }
+  return map
+})
+
+const proposedItems = computed(() =>
+  props.items
+    .filter((i) => i.status === 'proposed')
+    .sort((a, b) => b.votes.length - a.votes.length),
+)
+
+const approvedItems = computed(() => props.items.filter((i) => i.status !== 'proposed'))
+
+const filteredItems = computed(() => {
+  let list = approvedItems.value
+  if (selectedStore.value !== 'all') {
+    list = list.filter((i) => i.store === selectedStore.value)
+  }
+  if (selectedAuthor.value !== 'all') {
+    list = list.filter((i) => i.addedBy === selectedAuthor.value)
+  }
+
+  return [...list].sort((a, b) => {
+    const pDiff = Number(a.purchased) - Number(b.purchased)
+    if (pDiff !== 0) return pDiff
+    return timeOrder.value === 'newest'
+      ? b.createdAt.localeCompare(a.createdAt)
+      : a.createdAt.localeCompare(b.createdAt)
+  })
+})
+
+const filteredTotal = computed(() =>
+  filteredItems.value.reduce((acc, item) => acc + calcItemLineTotal(item), 0),
+)
+
+const filteredPurchasedCount = computed(
+  () => filteredItems.value.filter((i) => i.purchased).length,
+)
+
+function togglePurchased(item: ItemRecord) {
+  const nextPurchased = !item.purchased
+  const nextPaidBy = nextPurchased
+    ? item.paidBy ?? props.currentParticipantId ?? null
+    : null
+  emit('updateItem', item.id, { purchased: nextPurchased, paidBy: nextPaidBy })
+}
+
+function stepForUnit(unit: ItemUnit): number {
+  if (unit === 'кг' || unit === 'л') return 0.5
+  if (unit === 'г' || unit === 'мл') return 100
+  return 1
+}
+
+function minForUnit(unit: ItemUnit): number {
+  if (unit === 'кг' || unit === 'л') return 0.5
+  if (unit === 'г' || unit === 'мл') return 100
+  return 1
+}
+
+function changeQty(item: ItemRecord, direction: 1 | -1) {
+  const step = stepForUnit(item.unit || 'шт')
+  const min = minForUnit(item.unit || 'шт')
+  const next = Math.round((item.quantity + direction * step) * 100) / 100
+  if (next < min) return
+  emit('updateItem', item.id, { quantity: next })
+}
+
+function startPriceEdit(item: ItemRecord) {
+  editingPriceId.value = item.id
+  editingPriceVal.value = item.price > 0 ? String(item.price) : ''
+}
+
+function commitPriceEdit(item: ItemRecord) {
+  if (editingPriceId.value !== item.id) return
+  const parsed = Math.max(0, Math.round(Number(editingPriceVal.value) || 0))
+  editingPriceId.value = null
+  if (parsed !== item.price) {
+    emit('updateItem', item.id, { price: parsed })
+  }
+}
+</script>
+
+<template>
+  <section class="flex flex-col gap-4">
+    <!-- Proposed items (voting) -->
+    <div v-if="proposedItems.length > 0" class="card-surface overflow-hidden">
+      <div class="px-4 py-3 sm:px-5 border-b border-surface-4 flex items-center justify-between">
+        <span class="text-xs font-medium text-contrast">Предложения — голосуем</span>
+        <span class="font-mono text-xs text-secondary tabular-figures">
+          {{ proposedItems.length }}
+        </span>
+      </div>
+
+      <div class="divide-y divide-surface-4">
+        <div
+          v-for="item in proposedItems"
+          :key="item.id"
+          class="px-4 py-3 sm:px-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="flex items-start gap-3 min-w-0 flex-1">
+            <img
+              v-if="item.imageUrl"
+              :src="item.imageUrl"
+              :alt="item.title"
+              loading="lazy"
+              class="h-10 w-10 rounded-md object-contain bg-white/95 border border-surface-4 p-0.5 shrink-0"
+              @error="($event.target as HTMLImageElement).style.display = 'none'"
+            />
+
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-2">
+                <a
+                  v-if="item.url"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-sm font-medium text-contrast hover:underline inline-flex items-center gap-1 break-words"
+                >
+                  <span>{{ item.title }}</span>
+                  <ExternalLink class="h-3.5 w-3.5 text-secondary shrink-0" :stroke-width="1.5" aria-hidden="true" />
+                </a>
+                <span v-else class="text-sm font-medium text-contrast break-words">
+                  {{ item.title }}
+                </span>
+              </div>
+
+              <div class="mt-1 flex flex-wrap items-center gap-x-2.5 text-xs text-secondary">
+                <StoreBadge :store="item.store" compact />
+                <span v-if="participantMap.get(item.addedBy)">
+                  предложил {{ participantMap.get(item.addedBy)!.name }}
+                </span>
+                <span v-if="item.price > 0" class="font-mono text-primary tabular-figures">
+                  {{ formatRub(calcItemLineTotal(item)) }}
+                </span>
+                <span v-if="item.createdAt">{{ formatItemTime(item.createdAt) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <Button
+              :type="currentParticipantId && item.votes.includes(currentParticipantId) ? 'colored' : 'base'"
+              size="sm"
+              @click="emit('voteItem', item.id)"
+            >
+              <ThumbsUp class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+              <span class="font-mono tabular-figures">{{ item.votes.length }}</span>
+            </Button>
+
+            <Button
+              type="base"
+              size="sm"
+              @click="emit('updateItem', item.id, { status: 'approved' })"
+            >
+              В список
+            </Button>
+
+            <IconButton
+              type="quiet"
+              color="red"
+              size="sm"
+              label="Удалить предложение"
+              @click="emit('deleteItem', item.id)"
+            >
+              <Trash2 class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filter bar: Store + Author + Time sort -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          :aria-pressed="selectedStore === 'all'"
+          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150"
+          :class="
+            selectedStore === 'all'
+              ? 'bg-surface-3 text-contrast border-surface-5'
+              : 'bg-transparent text-secondary border-transparent hover:bg-surface-2 hover:text-primary'
+          "
+          @click="selectedStore = 'all'"
+        >
+          <span>Все</span>
+          <span class="font-mono text-secondary tabular-figures">{{ approvedItems.length }}</span>
+        </button>
+
+        <button
+          v-for="storeId in STORE_ORDER"
+          :key="storeId"
+          type="button"
+          :aria-pressed="selectedStore === storeId"
+          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150"
+          :class="
+            selectedStore === storeId
+              ? 'bg-surface-3 text-contrast border-surface-5'
+              : 'bg-transparent text-secondary border-transparent hover:bg-surface-2 hover:text-primary'
+          "
+          @click="selectedStore = storeId"
+        >
+          <span class="h-1.5 w-1.5 rounded-full" :class="STORES[storeId].dotClass" aria-hidden="true" />
+          <span>{{ STORES[storeId].shortName }}</span>
+          <span class="font-mono text-secondary tabular-figures">
+            {{ summary.byStore[storeId].count }}
+          </span>
+        </button>
+      </div>
+
+      <!-- Author filter & time sort -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div v-if="participants.length > 1" class="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            class="h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors duration-150"
+            :class="
+              selectedAuthor === 'all'
+                ? 'bg-surface-3 text-contrast border-surface-5'
+                : 'bg-transparent text-secondary border-surface-4 hover:text-contrast'
+            "
+            @click="selectedAuthor = 'all'"
+          >
+            Все авторы
+          </button>
+          <button
+            v-for="p in participants"
+            :key="p.id"
+            type="button"
+            class="h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors duration-150"
+            :class="
+              selectedAuthor === p.id
+                ? 'bg-surface-3 text-contrast border-surface-5'
+                : 'bg-transparent text-secondary border-surface-4 hover:text-contrast'
+            "
+            @click="selectedAuthor = p.id"
+          >
+            {{ p.name }}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-xs text-primary hover:text-contrast inline-flex items-center gap-1.5 transition-colors duration-150"
+          @click="timeOrder = timeOrder === 'newest' ? 'oldest' : 'newest'"
+        >
+          <ArrowDownUp class="h-3.5 w-3.5 text-secondary" :stroke-width="1.5" aria-hidden="true" />
+          <span>{{ timeOrder === 'newest' ? 'Сначала новые' : 'Сначала старые' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Single receipt-style list container -->
+    <div class="card-surface overflow-hidden">
+      <div v-if="filteredItems.length === 0" class="px-5 py-10 text-center text-sm text-secondary">
+        Список пуст — вставь ссылку из КБ, Бристоля или Пятёрочки выше
+      </div>
+
+      <template v-else>
+        <div class="divide-y divide-surface-4">
+          <div
+            v-for="item in filteredItems"
+            :key="item.id"
+            class="px-4 py-3.5 sm:px-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between transition-colors duration-150"
+            :class="item.purchased ? 'opacity-60' : 'hover:bg-surface-3/40'"
+          >
+            <!-- Left: checkbox + info -->
+            <div class="flex items-start gap-3 min-w-0 flex-1">
+              <button
+                type="button"
+                role="checkbox"
+                :aria-checked="item.purchased"
+                :aria-label="item.purchased ? 'Снять отметку куплено' : 'Отметить как куплено'"
+                class="mt-0.5 h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors duration-150"
+                :class="
+                  item.purchased
+                    ? 'bg-green border-green text-[#0b1f14]'
+                    : 'bg-checkbox-bg border-surface-5 hover:border-contrast'
+                "
+                @click="togglePurchased(item)"
+              >
+                <Check v-if="item.purchased" class="h-3 w-3" :stroke-width="2.5" aria-hidden="true" />
+              </button>
+
+              <img
+                v-if="item.imageUrl"
+                :src="item.imageUrl"
+                :alt="item.title"
+                loading="lazy"
+                class="h-10 w-10 rounded-md object-contain bg-white/95 border border-surface-4 p-0.5 shrink-0"
+                @error="($event.target as HTMLImageElement).style.display = 'none'"
+              />
+
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <a
+                    v-if="item.url"
+                    :href="item.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-sm font-medium text-contrast hover:underline inline-flex items-center gap-1 break-words"
+                    :class="item.purchased ? 'line-through text-secondary' : ''"
+                  >
+                    <span>{{ item.title }}</span>
+                    <ExternalLink class="h-3.5 w-3.5 text-secondary shrink-0" :stroke-width="1.5" aria-hidden="true" />
+                  </a>
+                  <span
+                    v-else
+                    class="text-sm font-medium text-contrast break-words"
+                    :class="item.purchased ? 'line-through text-secondary' : ''"
+                  >
+                    {{ item.title }}
+                  </span>
+                </div>
+
+                <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-secondary">
+                  <StoreBadge :store="item.store" compact />
+                  <button
+                    v-if="participantMap.get(item.addedBy)"
+                    type="button"
+                    class="hover:text-contrast hover:underline transition-colors duration-150"
+                    @click="emit('openProfile', participantMap.get(item.addedBy)!)"
+                  >
+                    {{ participantMap.get(item.addedBy)!.name }}
+                  </button>
+                  <span v-if="item.createdAt" class="font-mono tabular-figures">
+                    {{ formatItemTime(item.createdAt) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: qty, price, payer, delete -->
+            <div class="flex flex-wrap items-center gap-2.5 pl-7 sm:pl-0 shrink-0">
+              <!-- Qty -->
+              <div class="inline-flex items-center rounded-lg border border-surface-4 bg-surface-3 h-8">
+                <button
+                  type="button"
+                  aria-label="Уменьшить количество"
+                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast disabled:opacity-35"
+                  :disabled="item.quantity <= minForUnit(item.unit || 'шт')"
+                  @click="changeQty(item, -1)"
+                >
+                  <Minus class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+                </button>
+                <span class="px-1.5 font-mono text-xs text-contrast tabular-figures min-w-[3.25rem] text-center">
+                  {{ item.quantity }} {{ item.unit || 'шт' }}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Увеличить количество"
+                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast"
+                  @click="changeQty(item, 1)"
+                >
+                  <Plus class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <!-- Price -->
+              <div class="min-w-[5.5rem] text-right">
+                <input
+                  v-if="editingPriceId === item.id"
+                  v-model="editingPriceVal"
+                  type="number"
+                  min="0"
+                  step="1"
+                  autofocus
+                  class="w-24 h-8 px-2 rounded-lg bg-surface-3 border border-surface-5 text-contrast font-mono text-xs text-right tabular-figures focus:outline-none"
+                  @blur="commitPriceEdit(item)"
+                  @keydown.enter="commitPriceEdit(item)"
+                  @keydown.esc="editingPriceId = null"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="h-8 px-2 rounded-lg hover:bg-surface-3 font-mono text-xs tabular-figures transition-colors duration-150"
+                  :class="item.price > 0 ? 'text-contrast' : 'text-secondary'"
+                  title="Изменить цену"
+                  @click="startPriceEdit(item)"
+                >
+                  {{ item.price > 0 ? formatRub(calcItemLineTotal(item)) : 'Цена' }}
+                </button>
+              </div>
+
+              <IconButton
+                type="quiet"
+                color="red"
+                size="sm"
+                label="Удалить позицию"
+                @click="emit('deleteItem', item.id)"
+              >
+                <Trash2 class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
+              </IconButton>
+            </div>
+          </div>
+        </div>
+
+        <!-- Signature receipt total footer -->
+        <div class="receipt-divider px-4 py-3.5 sm:px-5 bg-surface-1/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-secondary tabular-figures">
+            Куплено {{ filteredPurchasedCount }} из {{ filteredItems.length }}
+          </span>
+          <div class="flex items-baseline gap-2">
+            <span class="text-secondary">Итого</span>
+            <span class="font-mono text-base font-medium text-contrast tabular-figures">
+              {{ formatRub(filteredTotal) }}
+            </span>
+          </div>
+        </div>
+      </template>
+    </div>
+  </section>
+</template>

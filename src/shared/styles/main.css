@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    scroll-padding-top: 4rem;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--surface-1);
+    color: var(--color-text-default);
+    min-height: 100vh;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Remove ugly white native number input spinners */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+@layer components {
+  .card-surface {
+    border-radius: 12px;
+    border: 1px solid var(--surface-4);
+    background-color: var(--surface-2);
+    box-shadow: var(--shadow-card);
+  }
+
+  .receipt-divider {
+    border-top: 1px dashed var(--surface-5);
+  }
+
+  .tabular-figures {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar);
+  border-radius: 9999px;
+}
+
+/* Leaflet map styling: crisp readable Russian labels without harsh inversion */
+.dark-mode .drubken-map .leaflet-tile-pane,
+.oled-mode .drubken-map .leaflet-tile-pane {
+  filter: brightness(0.84) contrast(1.06) saturate(0.85);
+}
+
+.drubken-map .leaflet-control-zoom a {
+  background-color: var(--surface-2) !important;
+  color: var(--color-text-primary) !important;
+  border-color: var(--surface-5) !important;
+}
+
+.drubken-map .leaflet-control-zoom a:hover {
+  background-color: var(--surface-3) !important;
+}
+
+.drubken-map-pin {
+  background: transparent;
+  border: 0;
+}
+
+.drubken-pin-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--color-brand);
+  border: 2.5px solid var(--surface-2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes drubken-screen-shake {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  10% { transform: translate3d(-24px, -16px, 0) rotate(-2.8deg) scale(1.015); }
+  20% { transform: translate3d(26px, 14px, 0) rotate(2.9deg) scale(1.015); }
+  30% { transform: translate3d(-25px, 18px, 0) rotate(-2.6deg) scale(1.01); }
+  40% { transform: translate3d(24px, -18px, 0) rotate(2.5deg) scale(1.015); }
+  50% { transform: translate3d(-22px, 12px, 0) rotate(-2.4deg) scale(1.01); }
+  60% { transform: translate3d(22px, -14px, 0) rotate(2.2deg) scale(1.01); }
+  70% { transform: translate3d(-18px, 14px, 0) rotate(-1.9deg) scale(1.005); }
+  80% { transform: translate3d(18px, -10px, 0) rotate(1.7deg) scale(1.005); }
+  90% { transform: translate3d(-12px, 8px, 0) rotate(-1.1deg) scale(1); }
+}
+
+.drubken-shaking {
+  animation: drubken-screen-shake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+}

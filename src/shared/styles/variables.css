@@ -1,0 +1,102 @@
+/*
+ * Drubken Design Tokens — Warm Graphite + Paper Receipt
+ * Neutral ramp with hairline borders, off-white primary CTA on dark, muted amber accent.
+ */
+
+.light-mode,
+html {
+  --surface-1: #f7f4ee;
+  --surface-1-5: #f3efe7;
+  --surface-2: #fdfbf7;
+  --surface-2-5: #f5f1e9;
+  --surface-3: #efe9df;
+  --surface-4: rgba(31, 27, 22, 0.1);
+  --surface-5: rgba(31, 27, 22, 0.18);
+
+  --color-text-primary: #1f1b16;
+  --color-text-default: #5e554a;
+  --color-text-tertiary: #7b7266;
+
+  --color-cta-bg: #1f1b16;
+  --color-cta-text: #fdfbf7;
+  --color-cta-hover: #332d26;
+
+  --color-checkbox-bg: #fdfbf7;
+  --color-divider: rgba(31, 27, 22, 0.1);
+  --color-scrollbar: rgba(31, 27, 22, 0.22);
+
+  /* Accent: muted amber */
+  --color-brand: #a16207;
+  --color-brand-highlight: rgba(161, 98, 7, 0.11);
+  --color-focus-ring: #a16207;
+
+  /* Store dots & semantic statuses (toned to sit inside the warm ramp) */
+  --color-red: #c93b42;
+  --color-red-highlight: rgba(201, 59, 66, 0.1);
+  --color-orange: #c26d1f;
+  --color-orange-highlight: rgba(194, 109, 31, 0.11);
+  --color-green: #168049;
+  --color-green-highlight: rgba(22, 128, 73, 0.1);
+  --color-blue: #2563eb;
+  --color-blue-highlight: rgba(37, 99, 235, 0.1);
+
+  --shadow-card: 0 1px 2px rgba(31, 27, 22, 0.05);
+  --shadow-floating: 0 12px 32px rgba(31, 27, 22, 0.12);
+  --shadow-button: 0 1px 2px rgba(31, 27, 22, 0.05);
+  --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.dark-mode,
+.oled-mode {
+  --surface-1: #151412;
+  --surface-1-5: #181715;
+  --surface-2: #1c1a18;
+  --surface-2-5: #211f1c;
+  --surface-3: #262421;
+  --surface-4: rgba(239, 233, 222, 0.08);
+  --surface-5: rgba(239, 233, 222, 0.14);
+
+  --color-text-primary: #efe9de;
+  --color-text-default: #aaa398;
+  --color-text-tertiary: #7e786e;
+
+  --color-cta-bg: #efe9de;
+  --color-cta-text: #151412;
+  --color-cta-hover: #e2dacb;
+
+  --color-checkbox-bg: #1c1a18;
+  --color-divider: rgba(239, 233, 222, 0.08);
+  --color-scrollbar: rgba(239, 233, 222, 0.18);
+
+  /* Accent: warm amber */
+  --color-brand: #d99b38;
+  --color-brand-highlight: rgba(217, 155, 56, 0.14);
+  --color-focus-ring: #d99b38;
+
+  /* Store dots & semantic statuses */
+  --color-red: #dc5b62;
+  --color-red-highlight: rgba(220, 91, 98, 0.14);
+  --color-orange: #d98c3a;
+  --color-orange-highlight: rgba(217, 140, 58, 0.14);
+  --color-green: #4cc38a;
+  --color-green-highlight: rgba(76, 195, 138, 0.13);
+  --color-blue: #5c98e8;
+  --color-blue-highlight: rgba(92, 152, 232, 0.13);
+
+  /* Depth on dark comes from surface steps + hairlines, not drop shadows */
+  --shadow-card: none;
+  --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.52);
+  --shadow-button: none;
+  --inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.oled-mode {
+  --surface-1: #000000;
+  --surface-1-5: #080807;
+  --surface-2: #0d0c0b;
+  --surface-2-5: #121110;
+  --surface-3: #181715;
+  --surface-4: rgba(239, 233, 222, 0.09);
+  --surface-5: rgba(239, 233, 222, 0.16);
+  --color-checkbox-bg: #181715;
+}

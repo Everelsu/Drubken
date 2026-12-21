@@ -1,0 +1,17 @@
+{
+  "name": "Drubken",
+  "short_name": "Drubken",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#151412",
+  "theme_color": "#151412",
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
+}
