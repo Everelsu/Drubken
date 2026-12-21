@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,green \"pnpm dev:api\" \"pnpm dev:web\"",
-    "dev:api": "node --watch server/index.ts",
+    "dev:api": "node --import tsx --watch server/index.ts",
     "dev:web": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "start": "node server/index.ts"
+    "start": "node --import tsx server/index.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.5",

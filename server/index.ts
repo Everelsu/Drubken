@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import { app } from './app.ts'
+import { app } from './app.js'
 
 // Serve built frontend in production if dist/ exists
 const distDir = path.resolve(process.cwd(), 'dist')

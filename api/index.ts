@@ -1,5 +1,5 @@
 import { handle } from 'hono/vercel'
-import { app } from '../server/app.ts'
+import { app } from '../server/app.js'
 
 const handler = handle(app)
 

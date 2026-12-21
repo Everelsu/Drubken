@@ -19,7 +19,7 @@ import type {
   StoreId,
   UserRecord,
   UserRoomSummary,
-} from './types.ts'
+} from './types.js'
 
 function createDbClient(): Client {
   const tursoUrl = process.env.TURSO_DATABASE_URL?.trim()

@@ -1,5 +1,5 @@
-import type { StoreId } from './types.ts'
-import { guessTitleFromUrl } from '../src/shared/utils/url-slug.ts'
+import type { StoreId } from './types.js'
+import { guessTitleFromUrl } from '../src/shared/utils/url-slug.js'
 
 export interface UrlPreviewResult {
   store: StoreId

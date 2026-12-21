@@ -1,4 +1,4 @@
-import type { PartySnapshot } from './types.ts'
+import type { PartySnapshot } from './types.js'
 
 export type PartySseMessage =
   | { event: 'snapshot'; data: PartySnapshot }

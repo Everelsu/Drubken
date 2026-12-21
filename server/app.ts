@@ -37,12 +37,12 @@ import {
   updateParticipant,
   updateParty,
   updateUserProfile,
-} from './db.ts'
-import { broadcastParty, broadcastPartyEvent, subscribeParty } from './sse.ts'
-import { previewProductUrl } from './url-preview.ts'
-import { reverseAddress, searchAddress } from './geocode.ts'
-import { buildZipFromDir } from './zip.ts'
-import type { AuthProvider, ItemStatus, ItemUnit, SplitMode, StoreId } from './types.ts'
+} from './db.js'
+import { broadcastParty, broadcastPartyEvent, subscribeParty } from './sse.js'
+import { previewProductUrl } from './url-preview.js'
+import { reverseAddress, searchAddress } from './geocode.js'
+import { buildZipFromDir } from './zip.js'
+import type { AuthProvider, ItemStatus, ItemUnit, SplitMode, StoreId } from './types.js'
 
 export const app = new Hono()
 

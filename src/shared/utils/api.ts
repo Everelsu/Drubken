@@ -45,7 +45,14 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     if (res.status >= 500 && data === null) {
-      throw new Error('Сервер API (порт 3001) не запущен — запусти pnpm dev')
+      const isLocal =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+      throw new Error(
+        isLocal
+          ? 'Сервер API (порт 3001) не запущен — запусти pnpm dev'
+          : `Ошибка сервера (${res.status})`,
+      )
     }
     throw new Error(
       (data as { error?: string } | null)?.error || `Ошибка запроса (${res.status})`,
