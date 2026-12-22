@@ -35,6 +35,9 @@ export interface PartyRecord {
   createdAt: string
 }
 
+export type ParticipantStatus = '' | 'going' | 'here' | 'late' | 'maybe' | 'cant'
+export type SocialActionKind = 'slap' | 'hug'
+
 export interface ParticipantRecord {
   id: string
   partyId: string
@@ -46,6 +49,8 @@ export interface ParticipantRecord {
   authProvider: AuthProvider
   vkId: string | null
   sbpPhone: string
+  status: ParticipantStatus
+  eta: string
   createdAt: string
 }
 
@@ -60,6 +65,8 @@ export interface PublicUserProfile {
   stats: {
     roomsCount: number
     itemsAddedCount: number
+    slapsReceived: number
+    hugsReceived: number
   }
   rooms: UserRoomSummary[]
 }
@@ -99,6 +106,7 @@ export interface ItemRecord {
   votes: string[]
   purchased: boolean
   paidBy: string | null
+  note: string
   createdAt: string
 }
 
@@ -109,11 +117,19 @@ export interface SettlementRecord {
   updatedAt: string
 }
 
+export interface PartyActionStat {
+  participantId: string
+  name: string
+  slaps: number
+  hugs: number
+}
+
 export interface PartySnapshot {
   party: PartyRecord
   participants: ParticipantRecord[]
   items: ItemRecord[]
   settlements: SettlementRecord[]
+  actionStats: PartyActionStat[]
 }
 
 export interface RecentCatalogItem {

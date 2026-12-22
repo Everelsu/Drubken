@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowDownUp, Check, ExternalLink, Minus, Plus, ThumbsUp, Trash2 } from 'lucide-vue-next'
+import {
+  ArrowDownUp,
+  Check,
+  ExternalLink,
+  MessageSquare,
+  Minus,
+  Plus,
+  ThumbsUp,
+  Trash2,
+} from 'lucide-vue-next'
 import Button from '@/shared/ui/Button.vue'
 import IconButton from '@/shared/ui/IconButton.vue'
 import StoreBadge from '@/shared/ui/StoreBadge.vue'
@@ -33,6 +42,7 @@ const emit = defineEmits<{
       status?: ItemStatus
       purchased?: boolean
       paidBy?: string | null
+      note?: string
     },
   ]
   voteItem: [itemId: string]
@@ -47,6 +57,8 @@ const editingPriceId = ref<string | null>(null)
 const editingPriceVal = ref<string>('')
 const editingQtyId = ref<string | null>(null)
 const editingQtyVal = ref<string>('')
+const editingNoteId = ref<string | null>(null)
+const editingNoteVal = ref<string>('')
 
 const participantMap = computed(() => {
   const map = new Map<string, ParticipantRecord>()
@@ -143,6 +155,20 @@ function unitPriceSuffix(unit: ItemUnit): string {
   if (unit === 'л') return '₽/л'
   if (unit === 'шт') return '₽/шт'
   return '₽'
+}
+
+function startNoteEdit(item: ItemRecord) {
+  editingNoteId.value = item.id
+  editingNoteVal.value = item.note || ''
+}
+
+function commitNoteEdit(item: ItemRecord) {
+  if (editingNoteId.value !== item.id) return
+  editingNoteId.value = null
+  const trimmed = editingNoteVal.value.trim()
+  if (trimmed !== (item.note || '')) {
+    emit('updateItem', item.id, { note: trimmed })
+  }
 }
 
 function startPriceEdit(item: ItemRecord) {
@@ -406,7 +432,42 @@ function commitPriceEdit(item: ItemRecord) {
                   <span v-if="item.createdAt" class="font-mono tabular-figures">
                     {{ formatItemTime(item.createdAt) }}
                   </span>
+                  <button
+                    v-if="!item.note && editingNoteId !== item.id"
+                    type="button"
+                    class="inline-flex items-center gap-1 text-secondary/70 hover:text-contrast transition-colors duration-150"
+                    title="Добавить пометку к товару"
+                    @click="startNoteEdit(item)"
+                  >
+                    <MessageSquare class="h-3 w-3" :stroke-width="1.5" aria-hidden="true" />
+                    <span>Пометка</span>
+                  </button>
                 </div>
+
+                <!-- Item note (view or inline edit) -->
+                <div v-if="editingNoteId === item.id" class="mt-1.5 flex items-center gap-1.5">
+                  <input
+                    v-model="editingNoteVal"
+                    type="text"
+                    maxlength="200"
+                    autofocus
+                    placeholder="Например: только холодное, по акции от 2 шт..."
+                    class="w-full max-w-sm h-7 px-2.5 rounded-md bg-surface-3 border border-surface-5 text-xs text-contrast placeholder:text-secondary focus:outline-none"
+                    @blur="commitNoteEdit(item)"
+                    @keydown.enter="commitNoteEdit(item)"
+                    @keydown.esc="editingNoteId = null"
+                  />
+                </div>
+                <button
+                  v-else-if="item.note"
+                  type="button"
+                  class="mt-1.5 inline-flex items-start gap-1.5 text-left text-xs text-brand/90 hover:text-brand bg-brand/10 border border-brand/20 rounded-md px-2 py-0.5 transition-colors duration-150 max-w-full"
+                  title="Изменить пометку"
+                  @click="startNoteEdit(item)"
+                >
+                  <MessageSquare class="h-3 w-3 mt-0.5 shrink-0" :stroke-width="1.5" aria-hidden="true" />
+                  <span class="break-words">{{ item.note }}</span>
+                </button>
               </div>
             </div>
 

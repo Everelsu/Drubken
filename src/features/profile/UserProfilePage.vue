@@ -124,7 +124,7 @@ watch(loginParam, () => void loadProfile())
         </Button>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div class="rounded-lg border border-surface-4 bg-surface-2 px-4 py-3">
           <div class="text-xs text-secondary">Комнат</div>
           <div class="text-2xl font-mono font-medium text-contrast tabular-figures mt-0.5">
@@ -132,9 +132,21 @@ watch(loginParam, () => void loadProfile())
           </div>
         </div>
         <div class="rounded-lg border border-surface-4 bg-surface-2 px-4 py-3">
-          <div class="text-xs text-secondary">Добавил позиций</div>
+          <div class="text-xs text-secondary">Позиций</div>
           <div class="text-2xl font-mono font-medium text-contrast tabular-figures mt-0.5">
             {{ profile.stats.itemsAddedCount }}
+          </div>
+        </div>
+        <div class="rounded-lg border border-surface-4 bg-surface-2 px-4 py-3">
+          <div class="text-xs text-secondary">Отпиздили</div>
+          <div class="text-2xl font-mono font-medium text-red tabular-figures mt-0.5">
+            {{ profile.stats.slapsReceived }}
+          </div>
+        </div>
+        <div class="rounded-lg border border-surface-4 bg-surface-2 px-4 py-3">
+          <div class="text-xs text-secondary">Обняли</div>
+          <div class="text-2xl font-mono font-medium text-green tabular-figures mt-0.5">
+            {{ profile.stats.hugsReceived }}
           </div>
         </div>
       </div>

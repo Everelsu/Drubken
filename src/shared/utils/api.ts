@@ -6,9 +6,11 @@ import type {
   ItemStatus,
   ItemUnit,
   ParticipantRecord,
+  ParticipantStatus,
   PartySnapshot,
   PublicUserProfile,
   RecentCatalogItem,
+  SocialActionKind,
   SplitMode,
   StoreId,
   UrlPreviewResponse,
@@ -63,6 +65,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface SlapAdminEvent {
   id: number
+  kind: SocialActionKind
   fromParticipantId: string | null
   fromName: string
   targetParticipantId: string
@@ -73,7 +76,9 @@ export interface SlapAdminEvent {
 
 export interface PendingSlapsResponse {
   totalCount: number
-  byAttacker: Array<{ name: string; count: number }>
+  slapCount: number
+  hugCount: number
+  byAttacker: Array<{ name: string; slaps: number; hugs: number; count: number }>
   ids: number[]
   cooldownUntil: number
 }
@@ -282,7 +287,11 @@ export const api = {
     )
   },
 
-  updateParticipant(code: string, participantId: string, patch: { name?: string; sbpPhone?: string }) {
+  updateParticipant(
+    code: string,
+    participantId: string,
+    patch: { name?: string; sbpPhone?: string; status?: ParticipantStatus; eta?: string },
+  ) {
     return request<{ participant: ParticipantRecord; snapshot: PartySnapshot }>(
       `/api/parties/${encodeURIComponent(code)}/participants/${encodeURIComponent(participantId)}`,
       {
@@ -306,6 +315,7 @@ export const api = {
       splitMode: SplitMode
       splitMemberIds?: string[]
       status?: ItemStatus
+      note?: string
     },
   ) {
     return request<{ item: ItemRecord; snapshot: PartySnapshot }>(
@@ -332,6 +342,7 @@ export const api = {
       status?: ItemStatus
       purchased?: boolean
       paidBy?: string | null
+      note?: string
     },
   ) {
     return request<{ item: ItemRecord; snapshot: PartySnapshot }>(
@@ -462,12 +473,17 @@ export const api = {
     }
   },
 
-  slapAdmin(code: string, fromParticipantId?: string, targetParticipantId?: string) {
+  slapAdmin(
+    code: string,
+    fromParticipantId?: string,
+    targetParticipantId?: string,
+    kind: SocialActionKind = 'slap',
+  ) {
     return request<{ ok: boolean; cooldownUntil: number; event: SlapAdminEvent }>(
       `/api/parties/${encodeURIComponent(code)}/slap-admin`,
       {
         method: 'POST',
-        body: JSON.stringify({ fromParticipantId, targetParticipantId }),
+        body: JSON.stringify({ fromParticipantId, targetParticipantId, kind }),
       },
     )
   },
@@ -519,7 +535,7 @@ export const api = {
 
     const timer = window.setInterval(() => {
       void poll()
-    }, 2500)
+    }, 1500)
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {

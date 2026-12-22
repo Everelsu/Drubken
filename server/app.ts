@@ -19,6 +19,7 @@ import {
   deleteItem,
   deleteRecentCatalogItem,
   deleteSessionToken,
+  getParticipantSlapCooldown,
   getPartyByCode,
   getPartySlapCooldown,
   getPartySnapshotByCode,
@@ -44,7 +45,15 @@ import { broadcastParty, broadcastPartyEvent, subscribeParty } from './sse.js'
 import { previewProductUrl } from './url-preview.js'
 import { reverseAddress, searchAddress } from './geocode.js'
 import { buildZipFromDir } from './zip.js'
-import type { AuthProvider, ItemStatus, ItemUnit, SplitMode, StoreId } from './types.js'
+import type {
+  AuthProvider,
+  ItemStatus,
+  ItemUnit,
+  ParticipantStatus,
+  SocialActionKind,
+  SplitMode,
+  StoreId,
+} from './types.js'
 
 export const app = new Hono()
 
@@ -377,6 +386,7 @@ app.post('/api/parties', async (c) => {
     locationLng: body.locationLng ?? null,
     creatorName: authUser.name,
     creatorAvatarUrl: authUser.avatarUrl,
+    creatorAvatarColor: authUser.avatarColor,
     creatorAuthProvider: 'account',
     creatorVkId: null,
     creatorUserId: authUser.id,
@@ -454,6 +464,7 @@ app.post('/api/parties/:code/join', async (c) => {
   const joined = await addOrJoinParticipant(party.id, {
     name: authUser.name,
     avatarUrl: authUser.avatarUrl,
+    avatarColor: authUser.avatarColor,
     authProvider: 'account',
     vkId: null,
     userId: authUser.id,
@@ -470,7 +481,12 @@ app.patch('/api/parties/:code/participants/:id', async (c) => {
   if (!party) return c.json({ error: 'Комната не найдена' }, 404)
 
   const participantId = c.req.param('id')
-  const body = await readJson<{ name: string; sbpPhone: string }>(c)
+  const body = await readJson<{
+    name: string
+    sbpPhone: string
+    status: ParticipantStatus
+    eta: string
+  }>(c)
   const participant = await updateParticipant(party.id, participantId, body)
   if (!participant) return c.json({ error: 'Участник не найден' }, 404)
 
@@ -495,6 +511,7 @@ app.post('/api/parties/:code/items', async (c) => {
     splitMode: SplitMode
     splitMemberIds: string[]
     status: ItemStatus
+    note: string
   }>(c)
 
   if (!body.addedBy) return c.json({ error: 'Укажи участника' }, 400)
@@ -515,6 +532,7 @@ app.post('/api/parties/:code/items', async (c) => {
     splitMode: body.splitMode ?? 'all',
     splitMemberIds: body.splitMemberIds ?? [],
     status: body.status === 'proposed' ? 'proposed' : 'approved',
+    note: body.note ?? '',
   })
 
   const snapshot = await notifyRoom(code)
@@ -539,6 +557,7 @@ app.patch('/api/parties/:code/items/:id', async (c) => {
     status: ItemStatus
     purchased: boolean
     paidBy: string | null
+    note: string
   }>(c)
 
   const item = await updateItem(party.id, itemId, body)
@@ -633,7 +652,12 @@ app.post('/api/parties/:code/slap-admin', async (c) => {
   const snapshot = await getPartySnapshotByCode(code)
   if (!snapshot) return c.json({ error: 'Комната не найдена' }, 404)
 
-  const body = await readJson<{ fromParticipantId?: string; targetParticipantId?: string }>(c)
+  const body = await readJson<{
+    fromParticipantId?: string
+    targetParticipantId?: string
+    kind?: SocialActionKind
+  }>(c)
+  const kind: SocialActionKind = body.kind === 'hug' ? 'hug' : 'slap'
   const admin =
     snapshot.participants.find((p) => p.id === snapshot.party.adminParticipantId) ||
     snapshot.participants[0] ||
@@ -653,7 +677,10 @@ app.post('/api/parties/:code/slap-admin', async (c) => {
     null
 
   const now = Date.now()
-  const prevUntil = await getPartySlapCooldown(code)
+  const attackerKey = attacker?.id ?? (authUser ? `user:${authUser.id}` : null)
+  const prevUntil = attackerKey
+    ? await getParticipantSlapCooldown(snapshot.party.id, attackerKey, SLAP_COOLDOWN_MS)
+    : await getPartySlapCooldown(code)
   if (prevUntil > now) {
     const remainingSeconds = Math.ceil((prevUntil - now) / 1000)
     return c.json(
@@ -672,13 +699,15 @@ app.post('/api/parties/:code/slap-admin', async (c) => {
   const fromName = attacker?.name ?? authUser?.name ?? 'Кто-то'
   const slapId = await recordAdminSlap({
     partyId: snapshot.party.id,
-    fromParticipantId: attacker?.id ?? null,
+    fromParticipantId: attackerKey,
     fromName,
     targetParticipantId: target.id,
+    kind,
   })
 
   const event = {
     id: slapId,
+    kind,
     fromParticipantId: attacker?.id ?? null,
     fromName,
     targetParticipantId: target.id,
@@ -697,10 +726,12 @@ app.get('/api/parties/:code/slaps/pending', async (c) => {
   if (!party) return c.json({ error: 'Комната не найдена' }, 404)
 
   const participantId = c.req.query('participantId') || ''
-  const cooldownUntil = await getPartySlapCooldown(code)
-  if (!participantId) return c.json({ totalCount: 0, byAttacker: [], ids: [], cooldownUntil })
+  if (!participantId) return c.json({ totalCount: 0, byAttacker: [], ids: [], cooldownUntil: 0 })
 
-  const pending = await getPendingAdminSlaps(party.id, participantId)
+  const [pending, cooldownUntil] = await Promise.all([
+    getPendingAdminSlaps(party.id, participantId),
+    getParticipantSlapCooldown(party.id, participantId, SLAP_COOLDOWN_MS),
+  ])
   return c.json({ ...pending, cooldownUntil })
 })
 

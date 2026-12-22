@@ -10,11 +10,14 @@ import type {
   ItemStatus,
   ItemUnit,
   ParticipantRecord,
+  ParticipantStatus,
+  PartyActionStat,
   PartyRecord,
   PartySnapshot,
   PublicUserProfile,
   RecentCatalogItem,
   SettlementRecord,
+  SocialActionKind,
   SplitMode,
   StoreId,
   UserRecord,
@@ -94,6 +97,8 @@ async function initSchema(): Promise<void> {
       user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       token TEXT NOT NULL,
       sbp_phone TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT '',
+      eta TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );`,
     `CREATE TABLE IF NOT EXISTS items (
@@ -113,6 +118,7 @@ async function initSchema(): Promise<void> {
       votes TEXT NOT NULL DEFAULT '[]',
       purchased INTEGER NOT NULL DEFAULT 0,
       paid_by TEXT REFERENCES participants(id) ON DELETE SET NULL,
+      note TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );`,
     `CREATE TABLE IF NOT EXISTS settlements (
@@ -140,33 +146,55 @@ async function initSchema(): Promise<void> {
       from_participant_id TEXT,
       from_name TEXT NOT NULL,
       target_participant_id TEXT NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL DEFAULT 'slap',
       delivered INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );`,
   ]
 
-  for (const sql of statements) {
-    await db.execute(sql)
+  await db.batch(
+    statements.map((sql) => ({ sql, args: [] })),
+    'write',
+  )
+
+  // Fast batched check for missing columns on existing databases
+  const tablesToCheck = ['parties', 'users', 'participants', 'items', 'admin_slaps'] as const
+  const pragmaResults = await db.batch(
+    tablesToCheck.map((t) => ({ sql: `PRAGMA table_info("${t}")`, args: [] })),
+    'read',
+  )
+
+  const existingCols = new Map<string, Set<string>>()
+  tablesToCheck.forEach((t, idx) => {
+    existingCols.set(t, new Set(pragmaResults[idx].rows.map((r) => String(r.name))))
+  })
+
+  const alterStmts: string[] = []
+  const need = (table: string, col: string, def: string) => {
+    if (!existingCols.get(table)?.has(col)) {
+      alterStmts.push(`ALTER TABLE "${table}" ADD COLUMN ${col} ${def};`)
+    }
   }
+  need('parties', 'location_lat', 'REAL')
+  need('parties', 'location_lng', 'REAL')
+  need('parties', 'location_note', "TEXT NOT NULL DEFAULT ''")
+  need('parties', 'admin_participant_id', 'TEXT')
+  need('parties', 'slap_cooldown_until', 'INTEGER NOT NULL DEFAULT 0')
+  need('users', 'vk_id', 'TEXT')
+  need('participants', 'user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL')
+  need('participants', 'status', "TEXT NOT NULL DEFAULT ''")
+  need('participants', 'eta', "TEXT NOT NULL DEFAULT ''")
+  need('items', 'status', "TEXT NOT NULL DEFAULT 'approved'")
+  need('items', 'votes', "TEXT NOT NULL DEFAULT '[]'")
+  need('items', 'unit', "TEXT NOT NULL DEFAULT 'шт'")
+  need('items', 'note', "TEXT NOT NULL DEFAULT ''")
+  need('admin_slaps', 'kind', "TEXT NOT NULL DEFAULT 'slap'")
 
-  // Safe migrations for existing local SQLite databases
-  await ensureColumn('parties', 'location_lat', 'REAL')
-  await ensureColumn('parties', 'location_lng', 'REAL')
-  await ensureColumn('parties', 'location_note', "TEXT NOT NULL DEFAULT ''")
-  await ensureColumn('parties', 'admin_participant_id', 'TEXT')
-  await ensureColumn('parties', 'slap_cooldown_until', 'INTEGER NOT NULL DEFAULT 0')
-  await ensureColumn('users', 'vk_id', 'TEXT')
-  await ensureColumn('participants', 'user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL')
-  await ensureColumn('items', 'status', "TEXT NOT NULL DEFAULT 'approved'")
-  await ensureColumn('items', 'votes', "TEXT NOT NULL DEFAULT '[]'")
-  await ensureColumn('items', 'unit', "TEXT NOT NULL DEFAULT 'шт'")
-}
-
-async function ensureColumn(table: string, colName: string, definition: string): Promise<void> {
-  const res = await db.execute(`PRAGMA table_info("${table}")`)
-  const exists = res.rows.some((r) => String(r.name) === colName)
-  if (!exists) {
-    await db.execute(`ALTER TABLE "${table}" ADD COLUMN ${colName} ${definition};`)
+  if (alterStmts.length > 0) {
+    await db.batch(
+      alterStmts.map((sql) => ({ sql, args: [] })),
+      'write',
+    )
   }
 }
 
@@ -444,6 +472,12 @@ export async function getUserRooms(userId: string): Promise<UserRoomSummary[]> {
   }))
 }
 
+const VALID_STATUSES: ParticipantStatus[] = ['', 'going', 'here', 'late', 'maybe', 'cant']
+
+function normalizeStatus(val: unknown): ParticipantStatus {
+  return VALID_STATUSES.includes(val as ParticipantStatus) ? (val as ParticipantStatus) : ''
+}
+
 function mapParticipant(row: Record<string, unknown>): ParticipantRecord {
   const provider =
     row.auth_provider === 'vk'
@@ -462,6 +496,8 @@ function mapParticipant(row: Record<string, unknown>): ParticipantRecord {
     authProvider: provider as AuthProvider,
     vkId: row.vk_id ? String(row.vk_id) : null,
     sbpPhone: String(row.sbp_phone ?? ''),
+    status: normalizeStatus(row.status),
+    eta: String(row.eta ?? ''),
     createdAt: String(row.created_at),
   }
 }
@@ -517,6 +553,7 @@ function mapItem(row: Record<string, unknown>): ItemRecord {
     votes,
     purchased: Boolean(row.purchased),
     paidBy: row.paid_by ? String(row.paid_by) : null,
+    note: String(row.note ?? ''),
     createdAt: String(row.created_at),
   }
 }
@@ -530,6 +567,7 @@ export async function createParty(input: {
   locationLng?: number | null
   creatorName: string
   creatorAvatarUrl?: string | null
+  creatorAvatarColor?: string
   creatorAuthProvider?: AuthProvider
   creatorVkId?: string | null
   creatorUserId?: string | null
@@ -569,6 +607,7 @@ export async function createParty(input: {
   const { participant, token } = await addOrJoinParticipant(partyId, {
     name: input.creatorName,
     avatarUrl: input.creatorAvatarUrl ?? null,
+    avatarColor: input.creatorAvatarColor,
     authProvider: input.creatorAuthProvider ?? 'guest',
     vkId: input.creatorVkId ?? null,
     userId: input.creatorUserId ?? null,
@@ -587,6 +626,25 @@ export async function createParty(input: {
 export async function getPartyByCode(code: string): Promise<PartyRecord | null> {
   const row = await queryOne('SELECT * FROM parties WHERE code = ?', [code])
   return row ? mapParty(row) : null
+}
+
+export async function getParticipantSlapCooldown(
+  partyId: string,
+  fromParticipantId: string | null,
+  cooldownMs: number,
+): Promise<number> {
+  if (!fromParticipantId) return 0
+  const row = await queryOne(
+    `SELECT created_at FROM admin_slaps
+     WHERE party_id = ? AND from_participant_id = ?
+     ORDER BY id DESC LIMIT 1`,
+    [partyId, fromParticipantId],
+  )
+  if (!row?.created_at) return 0
+  const lastMs = Date.parse(String(row.created_at))
+  if (!Number.isFinite(lastMs)) return 0
+  const until = lastMs + cooldownMs
+  return until > Date.now() ? until : 0
 }
 
 export async function getPartySlapCooldown(code: string): Promise<number> {
@@ -664,7 +722,7 @@ export async function getPartySnapshotByCode(code: string): Promise<PartySnapsho
   const party = await getPartyByCode(code)
   if (!party) return null
 
-  const [participantRows, itemRows, settlementRows] = await Promise.all([
+  const [participantRows, itemRows, settlementRows, actionRows] = await Promise.all([
     queryAll(
       `SELECT p.*, u.login AS user_login
        FROM participants p
@@ -675,6 +733,13 @@ export async function getPartySnapshotByCode(code: string): Promise<PartySnapsho
     ),
     queryAll('SELECT * FROM items WHERE party_id = ? ORDER BY created_at DESC', [party.id]),
     queryAll('SELECT * FROM settlements WHERE party_id = ?', [party.id]),
+    queryAll(
+      `SELECT target_participant_id, kind, COUNT(*) AS cnt
+       FROM admin_slaps
+       WHERE party_id = ?
+       GROUP BY target_participant_id, kind`,
+      [party.id],
+    ),
   ])
 
   const settlements: SettlementRecord[] = settlementRows.map((row) => ({
@@ -684,11 +749,27 @@ export async function getPartySnapshotByCode(code: string): Promise<PartySnapsho
     updatedAt: String(row.updated_at),
   }))
 
+  const participants = participantRows.map(mapParticipant)
+  const statMap = new Map<string, PartyActionStat>()
+  for (const r of actionRows) {
+    const pid = String(r.target_participant_id)
+    const member = participants.find((p) => p.id === pid)
+    if (!member) continue
+    const entry = statMap.get(pid) ?? { participantId: pid, name: member.name, slaps: 0, hugs: 0 }
+    if (String(r.kind) === 'hug') entry.hugs += Number(r.cnt) || 0
+    else entry.slaps += Number(r.cnt) || 0
+    statMap.set(pid, entry)
+  }
+  const actionStats = [...statMap.values()].sort(
+    (a, b) => b.slaps + b.hugs - (a.slaps + a.hugs),
+  )
+
   return {
     party,
-    participants: participantRows.map(mapParticipant),
+    participants,
     items: itemRows.map(mapItem),
     settlements,
+    actionStats,
   }
 }
 
@@ -727,6 +808,7 @@ export async function addOrJoinParticipant(
   input: {
     name: string
     avatarUrl?: string | null
+    avatarColor?: string
     authProvider?: AuthProvider
     vkId?: string | null
     userId?: string | null
@@ -753,12 +835,18 @@ export async function addOrJoinParticipant(
           : existing.avatar_url
             ? String(existing.avatar_url)
             : null
-      await execWrite('UPDATE participants SET name = ?, sbp_phone = ?, avatar_url = ? WHERE id = ?', [
-        cleanName,
-        input.sbpPhone?.trim() ?? String(existing.sbp_phone ?? ''),
-        nextAvatar,
-        String(existing.id),
-      ])
+      const nextColor =
+        input.avatarColor?.trim() || String(existing.avatar_color || pickAvatarColor(cleanName))
+      await execWrite(
+        'UPDATE participants SET name = ?, sbp_phone = ?, avatar_url = ?, avatar_color = ? WHERE id = ?',
+        [
+          cleanName,
+          input.sbpPhone?.trim() ?? String(existing.sbp_phone ?? ''),
+          nextAvatar,
+          nextColor,
+          String(existing.id),
+        ],
+      )
       const updated = (await queryOne('SELECT * FROM participants WHERE id = ?', [
         String(existing.id),
       ]))!
@@ -795,7 +883,7 @@ export async function addOrJoinParticipant(
   const id = crypto.randomUUID()
   const token = crypto.randomBytes(24).toString('hex')
   const now = new Date().toISOString()
-  const avatarColor = pickAvatarColor(cleanName + id)
+  const avatarColor = input.avatarColor?.trim() || pickAvatarColor(cleanName + id)
 
   await execWrite(
     `INSERT INTO participants (id, party_id, name, avatar_url, avatar_color, auth_provider, vk_id, user_id, token, sbp_phone, created_at)
@@ -834,7 +922,7 @@ export async function claimExistingParticipant(
 export async function updateParticipant(
   partyId: string,
   participantId: string,
-  patch: { name?: string; sbpPhone?: string },
+  patch: { name?: string; sbpPhone?: string; status?: ParticipantStatus; eta?: string },
 ): Promise<ParticipantRecord | null> {
   const row = await queryOne('SELECT * FROM participants WHERE party_id = ? AND id = ?', [
     partyId,
@@ -844,10 +932,14 @@ export async function updateParticipant(
 
   const name = patch.name !== undefined ? patch.name.trim() || String(row.name) : String(row.name)
   const sbpPhone = patch.sbpPhone !== undefined ? patch.sbpPhone.trim() : String(row.sbp_phone ?? '')
+  const status = patch.status !== undefined ? normalizeStatus(patch.status) : normalizeStatus(row.status)
+  const eta = patch.eta !== undefined ? patch.eta.trim().slice(0, 40) : String(row.eta ?? '')
 
-  await execWrite('UPDATE participants SET name = ?, sbp_phone = ? WHERE id = ?', [
+  await execWrite('UPDATE participants SET name = ?, sbp_phone = ?, status = ?, eta = ? WHERE id = ?', [
     name,
     sbpPhone,
+    status,
+    eta,
     participantId,
   ])
   const updated = (await queryOne('SELECT * FROM participants WHERE id = ?', [participantId]))!
@@ -868,6 +960,7 @@ export async function addItem(
     splitMode?: SplitMode
     splitMemberIds?: string[]
     status?: ItemStatus
+    note?: string
   },
 ): Promise<ItemRecord> {
   const id = crypto.randomUUID()
@@ -880,10 +973,11 @@ export async function addItem(
   const splitMemberIds = Array.isArray(input.splitMemberIds) ? input.splitMemberIds : []
   const status: ItemStatus = input.status === 'proposed' ? 'proposed' : 'approved'
   const initialVotes = status === 'proposed' ? [input.addedBy] : []
+  const note = (input.note ?? '').trim().slice(0, 200)
 
   await execWrite(
-    `INSERT INTO items (id, party_id, added_by, store, title, url, image_url, price, quantity, unit, split_mode, split_member_ids, status, votes, purchased, paid_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)`,
+    `INSERT INTO items (id, party_id, added_by, store, title, url, image_url, price, quantity, unit, split_mode, split_member_ids, status, votes, purchased, paid_by, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
     [
       id,
       partyId,
@@ -899,6 +993,7 @@ export async function addItem(
       JSON.stringify(splitMemberIds),
       status,
       JSON.stringify(initialVotes),
+      note,
       now,
     ],
   )
@@ -934,6 +1029,7 @@ export async function updateItem(
     status?: ItemStatus
     purchased?: boolean
     paidBy?: string | null
+    note?: string
   },
 ): Promise<ItemRecord | null> {
   const row = await queryOne('SELECT * FROM items WHERE party_id = ? AND id = ?', [partyId, itemId])
@@ -952,10 +1048,11 @@ export async function updateItem(
   const status = patch.status ?? current.status
   const purchased = patch.purchased !== undefined ? patch.purchased : current.purchased
   const paidBy = patch.paidBy !== undefined ? patch.paidBy : current.paidBy
+  const note = patch.note !== undefined ? patch.note.trim().slice(0, 200) : current.note
 
   await execWrite(
     `UPDATE items
-     SET store = ?, title = ?, url = ?, price = ?, quantity = ?, unit = ?, split_mode = ?, split_member_ids = ?, status = ?, purchased = ?, paid_by = ?
+     SET store = ?, title = ?, url = ?, price = ?, quantity = ?, unit = ?, split_mode = ?, split_member_ids = ?, status = ?, purchased = ?, paid_by = ?, note = ?
      WHERE id = ?`,
     [
       store,
@@ -969,6 +1066,7 @@ export async function updateItem(
       status,
       purchased ? 1 : 0,
       paidBy,
+      note,
       itemId,
     ],
   )
@@ -1064,12 +1162,14 @@ export async function recordAdminSlap(input: {
   fromParticipantId: string | null
   fromName: string
   targetParticipantId: string
+  kind?: SocialActionKind
 }): Promise<number> {
   const now = new Date().toISOString()
+  const kind: SocialActionKind = input.kind === 'hug' ? 'hug' : 'slap'
   const res = await execWrite(
-    `INSERT INTO admin_slaps (party_id, from_participant_id, from_name, target_participant_id, delivered, created_at)
-     VALUES (?, ?, ?, ?, 0, ?)`,
-    [input.partyId, input.fromParticipantId, input.fromName, input.targetParticipantId, now],
+    `INSERT INTO admin_slaps (party_id, from_participant_id, from_name, target_participant_id, kind, delivered, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, ?)`,
+    [input.partyId, input.fromParticipantId, input.fromName, input.targetParticipantId, kind, now],
   )
   return Number(res.lastInsertRowid ?? 0)
 }
@@ -1079,31 +1179,47 @@ export async function getPendingAdminSlaps(
   targetParticipantId: string,
 ): Promise<{
   totalCount: number
-  byAttacker: Array<{ name: string; count: number }>
+  slapCount: number
+  hugCount: number
+  byAttacker: Array<{ name: string; slaps: number; hugs: number; count: number }>
   ids: number[]
 }> {
   const rows = await queryAll(
-    `SELECT id, from_name
+    `SELECT id, from_name, kind
      FROM admin_slaps
      WHERE party_id = ? AND target_participant_id = ? AND delivered = 0
      ORDER BY id ASC`,
     [partyId, targetParticipantId],
   )
 
-  const counts = new Map<string, number>()
+  const map = new Map<string, { slaps: number; hugs: number }>()
   const ids: number[] = []
+  let slapCount = 0
+  let hugCount = 0
+
   for (const r of rows) {
     ids.push(Number(r.id))
     const name = String(r.from_name || 'Кто-то')
-    counts.set(name, (counts.get(name) ?? 0) + 1)
+    const kind = String(r.kind) === 'hug' ? 'hug' : 'slap'
+    const entry = map.get(name) ?? { slaps: 0, hugs: 0 }
+    if (kind === 'hug') {
+      entry.hugs += 1
+      hugCount += 1
+    } else {
+      entry.slaps += 1
+      slapCount += 1
+    }
+    map.set(name, entry)
   }
 
-  const byAttacker = [...counts.entries()]
-    .map(([name, count]) => ({ name, count }))
+  const byAttacker = [...map.entries()]
+    .map(([name, c]) => ({ name, slaps: c.slaps, hugs: c.hugs, count: c.slaps + c.hugs }))
     .sort((a, b) => b.count - a.count)
 
   return {
     totalCount: ids.length,
+    slapCount,
+    hugCount,
     byAttacker,
     ids,
   }
@@ -1150,7 +1266,7 @@ export async function getPublicUserProfile(
 
   const user = mapUser(row)
 
-  const [roomsCountRow, itemsCountRow] = await Promise.all([
+  const [roomsCountRow, itemsCountRow, socialRows] = await Promise.all([
     queryOne('SELECT COUNT(DISTINCT party_id) AS cnt FROM participants WHERE user_id = ?', [user.id]),
     queryOne(
       `SELECT COUNT(*) AS cnt
@@ -1159,7 +1275,22 @@ export async function getPublicUserProfile(
        WHERE p.user_id = ?`,
       [user.id],
     ),
+    queryAll(
+      `SELECT s.kind, COUNT(*) AS cnt
+       FROM admin_slaps s
+       INNER JOIN participants p ON p.id = s.target_participant_id
+       WHERE p.user_id = ?
+       GROUP BY s.kind`,
+      [user.id],
+    ),
   ])
+
+  let slapsReceived = 0
+  let hugsReceived = 0
+  for (const r of socialRows) {
+    if (String(r.kind) === 'hug') hugsReceived += Number(r.cnt) || 0
+    else slapsReceived += Number(r.cnt) || 0
+  }
 
   let rooms: UserRoomSummary[] = []
   if (isAdmin || viewerUserId === user.id) {
@@ -1194,6 +1325,8 @@ export async function getPublicUserProfile(
     stats: {
       roomsCount: Number(roomsCountRow?.cnt) || 0,
       itemsAddedCount: Number(itemsCountRow?.cnt) || 0,
+      slapsReceived,
+      hugsReceived,
     },
     rooms,
   }

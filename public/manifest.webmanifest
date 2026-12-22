@@ -1,10 +1,25 @@
 {
   "name": "Drubken",
   "short_name": "Drubken",
+  "description": "Совместный список покупок и расчёт чека для тусыча",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#151412",
   "theme_color": "#151412",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
   "share_target": {
     "action": "/",
     "method": "GET",

@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, Copy, Crown, Hand, ListChecks, MapPin, Pencil } from 'lucide-vue-next'
+import {
+  Bell,
+  BellOff,
+  Check,
+  Copy,
+  Crown,
+  Hand,
+  Heart,
+  ListChecks,
+  MapPin,
+  Pencil,
+} from 'lucide-vue-next'
 import Button from '@/shared/ui/Button.vue'
 import IconButton from '@/shared/ui/IconButton.vue'
 import Input from '@/shared/ui/Input.vue'
@@ -16,11 +27,26 @@ import AddItemBar from './components/AddItemBar.vue'
 import ShoppingList from './components/ShoppingList.vue'
 import BillSplitPanel from './components/BillSplitPanel.vue'
 import CopyExportModal from './components/CopyExportModal.vue'
-import type { ItemStatus, ItemUnit, PartySnapshot, SplitMode, StoreId } from '@/shared/types/party'
+import {
+  PARTICIPANT_STATUS_META,
+  type ItemStatus,
+  type ItemUnit,
+  type ParticipantStatus,
+  type PartySnapshot,
+  type SocialActionKind,
+  type SplitMode,
+  type StoreId,
+} from '@/shared/types/party'
 import { api, type SlapAdminEvent } from '@/shared/utils/api'
 import { useAuth } from '@/shared/utils/auth'
 import { calculateSplit } from '@/shared/utils/bill-split'
 import { copyToClipboard, formatPartyDate, formatRub } from '@/shared/utils/format'
+import {
+  getNotificationsEnabled,
+  isNotificationsSupported,
+  sendBrowserNotification,
+  toggleNotifications,
+} from '@/shared/utils/notifications'
 import {
   clearRoomSession,
   getRoomSession,
@@ -53,7 +79,7 @@ const editDateTime = ref('')
 const savingRoom = ref(false)
 let unsubscribeSse: (() => void) | null = null
 
-// Slap participant state
+// Slap / Hug participant state
 const slapCooldownUntil = ref(0)
 const slapRemainingSec = ref(0)
 const slapping = ref(false)
@@ -62,14 +88,28 @@ const transferAdminModal = ref<InstanceType<typeof NewModal> | null>(null)
 const transferringAdmin = ref(false)
 const slappedBanner = ref<{
   totalCount: number
+  slapCount: number
+  hugCount: number
   offline: boolean
-  byAttacker: Array<{ name: string; count: number }>
+  byAttacker: Array<{ name: string; slaps: number; hugs: number; count: number }>
 } | null>(null)
 const slapNotice = ref('')
+const notifEnabled = ref(getNotificationsEnabled())
+const notifSupported = isNotificationsSupported()
+const etaDraft = ref('')
+let etaSaveTimer: ReturnType<typeof setTimeout> | null = null
 let slapTickTimer: ReturnType<typeof setInterval> | null = null
 let slapShakeTimer: ReturnType<typeof setTimeout> | null = null
 let slapBannerTimer: ReturnType<typeof setTimeout> | null = null
 let slapNoticeTimer: ReturnType<typeof setTimeout> | null = null
+
+const STATUS_OPTIONS: Array<{ value: Exclude<ParticipantStatus, ''>; label: string; dotClass: string }> = [
+  { value: 'going', ...PARTICIPANT_STATUS_META.going },
+  { value: 'here', ...PARTICIPANT_STATUS_META.here },
+  { value: 'late', ...PARTICIPANT_STATUS_META.late },
+  { value: 'maybe', ...PARTICIPANT_STATUS_META.maybe },
+  { value: 'cant', ...PARTICIPANT_STATUS_META.cant },
+]
 
 // Optimistic item updates with debounce so +/- feels instant
 const pendingItemPatches = new Map<string, Record<string, unknown>>()
@@ -149,43 +189,90 @@ function playSlapSound(hits = 1) {
   }
 }
 
-function triggerAdminShake(payload: {
+function playHugSound() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const freqs = [330, 440, 554.37]
+    freqs.forEach((f, idx) => {
+      const start = ctx.currentTime + idx * 0.08
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(f, start)
+      gain.gain.setValueAtTime(0.14, start)
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.55)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(start)
+      osc.stop(start + 0.6)
+    })
+  } catch {
+    // ignore
+  }
+}
+
+function triggerSocialFeedback(payload: {
   totalCount: number
+  slapCount: number
+  hugCount: number
   offline: boolean
-  byAttacker: Array<{ name: string; count: number }>
+  byAttacker: Array<{ name: string; slaps: number; hugs: number; count: number }>
 }) {
-  const durationMs = Math.min(6000, 3200 + (payload.totalCount - 1) * 500)
-
-  document.documentElement.classList.remove('drubken-shaking')
-  void document.documentElement.offsetWidth
-  document.documentElement.classList.add('drubken-shaking')
-
-  if (slapShakeTimer) clearTimeout(slapShakeTimer)
-  slapShakeTimer = setTimeout(() => {
+  if (payload.slapCount > 0) {
+    const durationMs = Math.min(6000, 3200 + (payload.slapCount - 1) * 500)
     document.documentElement.classList.remove('drubken-shaking')
-    slapShakeTimer = null
-  }, durationMs)
+    void document.documentElement.offsetWidth
+    document.documentElement.classList.add('drubken-shaking')
 
-  playSlapSound(payload.totalCount)
+    if (slapShakeTimer) clearTimeout(slapShakeTimer)
+    slapShakeTimer = setTimeout(() => {
+      document.documentElement.classList.remove('drubken-shaking')
+      slapShakeTimer = null
+    }, durationMs)
+
+    playSlapSound(payload.slapCount)
+  } else {
+    playHugSound()
+  }
 
   slappedBanner.value = payload
   if (slapBannerTimer) clearTimeout(slapBannerTimer)
   slapBannerTimer = setTimeout(() => {
     slappedBanner.value = null
-  }, payload.offline ? 8000 : 5500)
+  }, payload.offline ? 8000 : 5000)
+
+  if (document.visibilityState === 'hidden') {
+    const title =
+      payload.slapCount > 0 && payload.hugCount === 0
+        ? 'Тебя отпиздили в Drubken'
+        : payload.hugCount > 0 && payload.slapCount === 0
+          ? 'Тебя обняли в Drubken'
+          : 'Активность в Drubken'
+    const fromList = payload.byAttacker.map((a) => a.name).join(', ')
+    sendBrowserNotification(title, `От: ${fromList}`, 'drubken-social')
+  }
 }
 
 function handleSlapEvent(ev: SlapAdminEvent) {
-  syncSlapCooldown(ev.cooldownUntil)
+  if (currentParticipant.value && ev.fromParticipantId === currentParticipant.value.id) {
+    syncSlapCooldown(ev.cooldownUntil)
+  }
+  const isHug = ev.kind === 'hug'
   if (currentParticipant.value && currentParticipant.value.id === ev.targetParticipantId) {
-    triggerAdminShake({
+    triggerSocialFeedback({
       totalCount: 1,
+      slapCount: isHug ? 0 : 1,
+      hugCount: isHug ? 1 : 0,
       offline: false,
-      byAttacker: [{ name: ev.fromName, count: 1 }],
+      byAttacker: [{ name: ev.fromName, slaps: isHug ? 0 : 1, hugs: isHug ? 1 : 0, count: 1 }],
     })
     void api.ackSlaps(code.value, currentParticipant.value.id, [ev.id]).catch(() => {})
   } else {
-    slapNotice.value = `${ev.fromName} пизданул(а) по ${ev.targetName}`
+    slapNotice.value = isHug
+      ? `${ev.fromName} обнял(а) ${ev.targetName}`
+      : `${ev.fromName} пизданул(а) по ${ev.targetName}`
     if (slapNoticeTimer) clearTimeout(slapNoticeTimer)
     slapNoticeTimer = setTimeout(() => {
       slapNotice.value = ''
@@ -200,8 +287,10 @@ async function checkPendingSlaps(roomCode: string, participantId: string, offlin
       syncSlapCooldown(res.cooldownUntil)
     }
     if (res.totalCount > 0) {
-      triggerAdminShake({
+      triggerSocialFeedback({
         totalCount: res.totalCount,
+        slapCount: res.slapCount,
+        hugCount: res.hugCount,
         offline: offlineMode || res.totalCount > 1,
         byAttacker: res.byAttacker,
       })
@@ -212,12 +301,12 @@ async function checkPendingSlaps(roomCode: string, participantId: string, offlin
   }
 }
 
-async function handleSlapTarget() {
+async function handleSocialAction(kind: SocialActionKind) {
   const target = effectiveSlapTarget.value
   if (slapRemainingSec.value > 0 || slapping.value || !target) return
   slapping.value = true
   try {
-    const res = await api.slapAdmin(code.value, currentParticipant.value?.id, target.id)
+    const res = await api.slapAdmin(code.value, currentParticipant.value?.id, target.id, kind)
     handleSlapEvent(res.event)
   } catch (err) {
     const msg = err instanceof Error ? err.message : ''
@@ -228,6 +317,53 @@ async function handleSlapTarget() {
   } finally {
     slapping.value = false
   }
+}
+
+async function handleToggleNotif() {
+  const res = await toggleNotifications()
+  notifEnabled.value = res.enabled
+  if (res.denied) {
+    slapNotice.value = 'Браузер заблокировал уведомления — разреши их в настройках сайта'
+    if (slapNoticeTimer) clearTimeout(slapNoticeTimer)
+    slapNoticeTimer = setTimeout(() => {
+      slapNotice.value = ''
+    }, 4000)
+  } else if (res.enabled) {
+    sendBrowserNotification('Drubken', 'Уведомления включены', 'drubken-enabled')
+  }
+}
+
+async function handleSetMyStatus(nextStatus: ParticipantStatus) {
+  if (!session.value || !currentParticipant.value) return
+  const resolved: ParticipantStatus =
+    currentParticipant.value.status === nextStatus ? '' : nextStatus
+  const pid = session.value.participantId
+
+  if (snapshot.value) {
+    snapshot.value = {
+      ...snapshot.value,
+      participants: snapshot.value.participants.map((p) =>
+        p.id === pid ? { ...p, status: resolved } : p,
+      ),
+    }
+  }
+  const res = await api.updateParticipant(code.value, pid, { status: resolved })
+  if (pendingItemPatches.size === 0 && inFlightItemUpdates === 0) {
+    snapshot.value = res.snapshot
+  }
+}
+
+function handleEtaInput(val: string) {
+  etaDraft.value = val
+  if (!session.value) return
+  const pid = session.value.participantId
+  if (etaSaveTimer) clearTimeout(etaSaveTimer)
+  etaSaveTimer = setTimeout(async () => {
+    const res = await api.updateParticipant(code.value, pid, { eta: val })
+    if (pendingItemPatches.size === 0 && inFlightItemUpdates === 0) {
+      snapshot.value = res.snapshot
+    }
+  }, 450)
 }
 
 async function handleTransferAdmin(targetId: string) {
@@ -271,7 +407,7 @@ async function loadRoom(roomCode: string) {
   notFound.value = false
 
   try {
-    const data = await api.getParty(roomCode)
+    const [data] = await Promise.all([api.getParty(roomCode), initAuth()])
     snapshot.value = data
     upsertRecentRoom({
       code: data.party.code,
@@ -280,7 +416,6 @@ async function loadRoom(roomCode: string) {
       location: data.party.location,
     })
 
-    await initAuth()
     if (!user.value) {
       clearRoomSession(roomCode)
       session.value = null
@@ -302,6 +437,19 @@ async function loadRoom(roomCode: string) {
       roomCode,
       (fresh) => {
         if (pendingItemPatches.size > 0 || inFlightItemUpdates > 0) return
+        if (snapshot.value && notifEnabled.value && document.visibilityState === 'hidden') {
+          const prevIds = new Set(snapshot.value.items.map((i) => i.id))
+          const added = fresh.items.filter(
+            (i) => !prevIds.has(i.id) && i.addedBy !== session.value?.participantId,
+          )
+          if (added.length > 0) {
+            sendBrowserNotification(
+              fresh.party.title,
+              `Добавили: ${added[0].title}${added.length > 1 ? ` (+${added.length - 1})` : ''}`,
+              'drubken-item',
+            )
+          }
+        }
         snapshot.value = fresh
       },
       handleSlapEvent,
@@ -326,12 +474,23 @@ watch(code, (next) => {
   if (next) void loadRoom(next)
 })
 
+watch(
+  () => currentParticipant.value?.eta,
+  (val) => {
+    if (val !== undefined && val !== etaDraft.value) {
+      etaDraft.value = val
+    }
+  },
+  { immediate: true },
+)
+
 onBeforeUnmount(() => {
   unsubscribeSse?.()
   if (slapTickTimer) clearInterval(slapTickTimer)
   if (slapShakeTimer) clearTimeout(slapShakeTimer)
   if (slapBannerTimer) clearTimeout(slapBannerTimer)
   if (slapNoticeTimer) clearTimeout(slapNoticeTimer)
+  if (etaSaveTimer) clearTimeout(etaSaveTimer)
   for (const t of pendingItemTimers.values()) clearTimeout(t)
   pendingItemTimers.clear()
   document.documentElement.classList.remove('drubken-shaking')
@@ -418,6 +577,7 @@ async function handleAddItem(payload: {
   splitMode: SplitMode
   splitMemberIds: string[]
   status?: ItemStatus
+  note?: string
 }) {
   if (!session.value) {
     accountModal.value?.open('login')
@@ -465,6 +625,7 @@ function handleUpdateItem(
     status?: ItemStatus
     purchased?: boolean
     paidBy?: string | null
+    note?: string
   },
 ) {
   // Instant optimistic UI update
@@ -502,13 +663,37 @@ function handleUpdateItem(
 
 async function handleVoteItem(itemId: string) {
   if (!session.value) return
-  const res = await api.voteItem(code.value, itemId, session.value.participantId)
-  snapshot.value = res.snapshot
+  const pid = session.value.participantId
+  if (snapshot.value) {
+    snapshot.value = {
+      ...snapshot.value,
+      items: snapshot.value.items.map((item) => {
+        if (item.id !== itemId) return item
+        const has = item.votes.includes(pid)
+        return {
+          ...item,
+          votes: has ? item.votes.filter((id) => id !== pid) : [...item.votes, pid],
+        }
+      }),
+    }
+  }
+  const res = await api.voteItem(code.value, itemId, pid)
+  if (pendingItemPatches.size === 0 && inFlightItemUpdates === 0) {
+    snapshot.value = res.snapshot
+  }
 }
 
 async function handleDeleteItem(itemId: string) {
+  if (snapshot.value) {
+    snapshot.value = {
+      ...snapshot.value,
+      items: snapshot.value.items.filter((i) => i.id !== itemId),
+    }
+  }
   const res = await api.deleteItem(code.value, itemId)
-  snapshot.value = res.snapshot
+  if (pendingItemPatches.size === 0 && inFlightItemUpdates === 0) {
+    snapshot.value = res.snapshot
+  }
 }
 
 async function handleToggleSettlement(payload: {
@@ -624,6 +809,17 @@ async function handleSaveRoom() {
           </div>
 
           <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <IconButton
+              v-if="notifSupported"
+              type="base"
+              size="md"
+              :label="notifEnabled ? 'Уведомления включены (выключить)' : 'Включить уведомления'"
+              @click="handleToggleNotif"
+            >
+              <Bell v-if="notifEnabled" class="h-4 w-4 text-brand" :stroke-width="1.5" aria-hidden="true" />
+              <BellOff v-else class="h-4 w-4 text-secondary" :stroke-width="1.5" aria-hidden="true" />
+            </IconButton>
+
             <Button type="base" size="md" @click="copyModal?.open(activeTab === 'split' ? 'transfers' : 'items')">
               <ListChecks class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
               Скопировать...
@@ -666,6 +862,18 @@ async function handleSaveRoom() {
             >
               админ
             </span>
+            <span
+              v-if="p.status && PARTICIPANT_STATUS_META[p.status]"
+              class="inline-flex items-center gap-1 text-[10px] text-secondary border-l border-surface-4 pl-1.5"
+            >
+              <span
+                class="h-1.5 w-1.5 rounded-full shrink-0"
+                :class="PARTICIPANT_STATUS_META[p.status].dotClass"
+                aria-hidden="true"
+              />
+              <span>{{ PARTICIPANT_STATUS_META[p.status].label }}</span>
+              <span v-if="p.eta" class="font-mono text-contrast/80">· {{ p.eta }}</span>
+            </span>
           </button>
 
           <button
@@ -681,18 +889,13 @@ async function handleSaveRoom() {
 
           <div
             v-if="effectiveSlapTarget"
-            class="inline-flex items-center rounded-md border overflow-hidden"
-            :class="
-              slapRemainingSec > 0
-                ? 'border-surface-4 bg-surface-2 opacity-75'
-                : 'border-red/40 bg-red/10'
-            "
+            class="inline-flex items-center rounded-md border border-surface-4 bg-surface-2 overflow-hidden"
           >
             <select
               v-if="snapshot.participants.length > 1"
               :value="effectiveSlapTarget.id"
-              aria-label="Кого пиздануть"
-              class="h-7 bg-transparent pl-2 pr-1 text-xs text-contrast focus:outline-none cursor-pointer border-r border-red/25"
+              aria-label="Выбрать участника"
+              class="h-7 bg-transparent pl-2 pr-1 text-xs text-contrast focus:outline-none cursor-pointer border-r border-surface-4"
               @change="slapTargetId = ($event.target as HTMLSelectElement).value"
             >
               <option
@@ -707,30 +910,91 @@ async function handleSaveRoom() {
             <button
               type="button"
               :disabled="slapRemainingSec > 0 || slapping"
-              class="inline-flex items-center gap-1.5 px-2.5 h-7 text-xs font-medium transition-colors duration-150"
+              class="inline-flex items-center gap-1 px-2.5 h-7 text-xs font-medium transition-colors duration-150 border-r border-surface-4"
               :class="
                 slapRemainingSec > 0
                   ? 'text-secondary cursor-not-allowed font-mono tabular-figures'
-                  : 'text-red hover:bg-red/20'
+                  : 'text-red hover:bg-red/15'
               "
               :title="
                 slapRemainingSec > 0
                   ? `Подожди ${slapRemainingSec} сек`
                   : `Пиздануть по ${effectiveSlapTarget.name}`
               "
-              @click="handleSlapTarget"
+              @click="handleSocialAction('slap')"
             >
               <Hand class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
-              <span>
-                {{
-                  slapRemainingSec > 0
-                    ? `КД ${slapRemainingSec}с`
-                    : snapshot.participants.length > 1
-                      ? 'Пиздануть'
-                      : 'Пиздануть админа'
-                }}
-              </span>
+              <span>{{ slapRemainingSec > 0 ? `КД ${slapRemainingSec}с` : 'Пиздануть' }}</span>
             </button>
+            <button
+              type="button"
+              :disabled="slapRemainingSec > 0 || slapping"
+              class="inline-flex items-center gap-1 px-2.5 h-7 text-xs font-medium transition-colors duration-150"
+              :class="
+                slapRemainingSec > 0
+                  ? 'text-secondary cursor-not-allowed opacity-50'
+                  : 'text-green hover:bg-green/15'
+              "
+              :title="
+                slapRemainingSec > 0
+                  ? `Подожди ${slapRemainingSec} сек`
+                  : `Обнять ${effectiveSlapTarget.name}`
+              "
+              @click="handleSocialAction('hug')"
+            >
+              <Heart class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+              <span>Обнять</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Current participant status selector + room slap/hug scoreboard -->
+        <div
+          v-if="currentParticipant || snapshot.actionStats.length > 0"
+          class="flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        >
+          <div v-if="currentParticipant" class="flex flex-wrap items-center gap-1.5">
+            <span class="text-secondary">Мой статус</span>
+            <button
+              v-for="opt in STATUS_OPTIONS"
+              :key="opt.value"
+              type="button"
+              class="inline-flex items-center gap-1.5 h-7 px-2 rounded-md border text-[11px] transition-colors duration-150"
+              :class="
+                currentParticipant.status === opt.value
+                  ? 'border-surface-5 bg-surface-3 text-contrast font-medium'
+                  : 'border-surface-4 bg-surface-2/60 text-secondary hover:text-contrast'
+              "
+              @click="handleSetMyStatus(opt.value)"
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="opt.dotClass" aria-hidden="true" />
+              <span>{{ opt.label }}</span>
+            </button>
+            <input
+              v-if="currentParticipant.status && currentParticipant.status !== 'cant'"
+              :value="etaDraft"
+              type="text"
+              maxlength="40"
+              placeholder="к 21:00 / +15м"
+              class="h-7 w-28 px-2 rounded-md border border-surface-4 bg-surface-2 text-[11px] text-contrast placeholder:text-secondary focus:outline-none focus:border-surface-5"
+              @input="handleEtaInput(($event.target as HTMLInputElement).value)"
+            />
+          </div>
+
+          <div
+            v-if="snapshot.actionStats.length > 0"
+            class="flex flex-wrap items-center gap-2 text-[11px] text-secondary"
+          >
+            <span>Счёт:</span>
+            <span
+              v-for="st in snapshot.actionStats.slice(0, 4)"
+              :key="st.participantId"
+              class="inline-flex items-center gap-1.5 rounded border border-surface-4 bg-surface-2 px-2 py-0.5 font-mono"
+            >
+              <span class="font-sans text-primary">{{ st.name }}</span>
+              <span v-if="st.slaps > 0" class="text-red" title="Отпиздили">{{ st.slaps }} уд.</span>
+              <span v-if="st.hugs > 0" class="text-green" title="Обняли">{{ st.hugs }} обн.</span>
+            </span>
           </div>
         </div>
 
@@ -831,31 +1095,48 @@ async function handleSaveRoom() {
 
     <UserProfileModal ref="profileModal" />
 
-    <!-- Fullscreen admin slapped banner -->
+    <!-- Fullscreen social action banner (slap / hug) -->
     <Teleport to="body">
       <div
         v-if="slappedBanner"
-        class="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-red/30 backdrop-blur-[2px]"
+        class="fixed inset-0 z-[2000] flex items-center justify-center p-4 backdrop-blur-[2px]"
+        :class="slappedBanner.slapCount > 0 ? 'bg-red/30' : 'bg-green/20'"
         @click="slappedBanner = null"
       >
         <div
-          class="max-w-md w-full rounded-xl border-2 border-red bg-surface-1 px-6 py-6 text-center shadow-2xl flex flex-col items-center gap-3.5"
+          class="max-w-md w-full rounded-xl border-2 bg-surface-1 px-6 py-6 text-center shadow-2xl flex flex-col items-center gap-3.5"
+          :class="slappedBanner.slapCount > 0 ? 'border-red' : 'border-green'"
           @click.stop
         >
-          <div class="text-xs font-mono uppercase tracking-wider text-red">
+          <div
+            class="text-xs font-mono uppercase tracking-wider"
+            :class="slappedBanner.slapCount > 0 ? 'text-red' : 'text-green'"
+          >
             <template v-if="slappedBanner.offline">
-              Пока тебя не было · ударов: {{ slappedBanner.totalCount }}
+              Пока тебя не было · событий: {{ slappedBanner.totalCount }}
+            </template>
+            <template v-else-if="slappedBanner.slapCount > 0">
+              Прилетело от {{ slappedBanner.byAttacker[0]?.name || 'кого-то' }}
             </template>
             <template v-else>
-              Прилетело от {{ slappedBanner.byAttacker[0]?.name || 'кого-то' }}
+              От {{ slappedBanner.byAttacker[0]?.name || 'кого-то' }}
             </template>
           </div>
           <div class="text-2xl sm:text-3xl font-semibold tracking-tight text-contrast leading-tight">
-            <template v-if="slappedBanner.offline && slappedBanner.totalCount > 1">
-              Тебя отпиздили {{ slappedBanner.totalCount }} раз, кусок дебила
+            <template v-if="slappedBanner.slapCount > 0 && slappedBanner.hugCount > 0">
+              Отпиздили {{ slappedBanner.slapCount }}× и обняли {{ slappedBanner.hugCount }}×
+            </template>
+            <template v-else-if="slappedBanner.slapCount > 1">
+              Тебя отпиздили {{ slappedBanner.slapCount }} раз, кусок дебила
+            </template>
+            <template v-else-if="slappedBanner.slapCount === 1">
+              Тебя отпиздили, кусок дебила
+            </template>
+            <template v-else-if="slappedBanner.hugCount > 1">
+              Тебя обняли {{ slappedBanner.hugCount }} раз
             </template>
             <template v-else>
-              Тебя отпиздили, кусок дебила
+              Тебя обняли
             </template>
           </div>
           <div
@@ -865,10 +1146,13 @@ async function handleSaveRoom() {
             <div
               v-for="row in slappedBanner.byAttacker"
               :key="row.name"
-              class="px-3.5 py-2 flex items-center justify-between text-xs"
+              class="px-3.5 py-2 flex items-center justify-between text-xs gap-2"
             >
               <span class="text-contrast font-medium">{{ row.name }}</span>
-              <span class="font-mono text-red tabular-figures">{{ row.count }}×</span>
+              <span class="font-mono tabular-figures flex items-center gap-2">
+                <span v-if="row.slaps > 0" class="text-red">{{ row.slaps }} уд.</span>
+                <span v-if="row.hugs > 0" class="text-green">{{ row.hugs }} обн.</span>
+              </span>
             </div>
           </div>
           <Button type="base" size="sm" @click="slappedBanner = null">Понял</Button>
