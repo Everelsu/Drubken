@@ -18,6 +18,7 @@ import IconButton from '@/shared/ui/IconButton.vue'
 import Input from '@/shared/ui/Input.vue'
 import NewModal from '@/shared/ui/NewModal.vue'
 import DateTimePicker from '@/shared/ui/DateTimePicker.vue'
+import SlidingTabs from '@/shared/ui/SlidingTabs.vue'
 import UserAvatar from '@/shared/ui/UserAvatar.vue'
 import LocationMapCard from '@/shared/ui/LocationMapCard.vue'
 import LocationPickerModal, { type LocationSelection } from '@/shared/ui/LocationPickerModal.vue'
@@ -1038,42 +1039,46 @@ async function handleSaveRoom() {
         />
       </header>
 
-      <!-- Tabs -->
-      <div class="flex items-center gap-6 border-b border-surface-4">
-        <button
-          type="button"
-          class="pb-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 inline-flex items-center gap-2"
-          :class="
-            activeTab === 'cart'
-              ? 'border-brand text-contrast'
-              : 'border-transparent text-secondary hover:text-primary'
-          "
-          @click="activeTab = 'cart'"
+      <!-- Tabs (Noctrinth sliding toolbar tabs) -->
+      <div>
+        <SlidingTabs
+          :active-index="activeTab === 'cart' ? 0 : 1"
+          size="md"
+          color="brand"
+          class="w-full sm:w-fit"
+          :full-width="false"
         >
-          <span>Список</span>
-          <span class="font-mono text-xs text-secondary tabular-figures">
-            {{ snapshot.items.length }}
-          </span>
-        </button>
+          <template #default="{ tabClass }">
+            <button
+              type="button"
+              data-tab
+              class="flex-1 sm:flex-none"
+              :class="tabClass(0)"
+              @click="activeTab = 'cart'"
+            >
+              <span>Список</span>
+              <span class="font-mono text-xs opacity-75 tabular-figures">
+                {{ snapshot.items.length }}
+              </span>
+            </button>
 
-        <button
-          type="button"
-          class="pb-2.5 text-sm font-medium border-b-2 -mb-px transition-colors duration-150 inline-flex items-center gap-2"
-          :class="
-            activeTab === 'split'
-              ? 'border-brand text-contrast'
-              : 'border-transparent text-secondary hover:text-primary'
-          "
-          @click="activeTab = 'split'"
-        >
-          <span>Расчёт</span>
-          <span
-            v-if="unpaidTransfersCount > 0"
-            class="font-mono text-xs text-brand tabular-figures"
-          >
-            {{ unpaidTransfersCount }}
-          </span>
-        </button>
+            <button
+              type="button"
+              data-tab
+              class="flex-1 sm:flex-none"
+              :class="tabClass(1)"
+              @click="activeTab = 'split'"
+            >
+              <span>Расчёт</span>
+              <span
+                v-if="unpaidTransfersCount > 0"
+                class="font-mono text-xs tabular-figures"
+              >
+                {{ unpaidTransfersCount }}
+              </span>
+            </button>
+          </template>
+        </SlidingTabs>
       </div>
 
       <!-- Tab: List -->

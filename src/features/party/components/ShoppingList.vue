@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import Button from '@/shared/ui/Button.vue'
 import IconButton from '@/shared/ui/IconButton.vue'
+import SlidingTabs from '@/shared/ui/SlidingTabs.vue'
 import StoreBadge from '@/shared/ui/StoreBadge.vue'
 import {
   STORES,
@@ -53,12 +54,22 @@ const emit = defineEmits<{
 const selectedStore = ref<'all' | StoreId>('all')
 const selectedAuthor = ref<'all' | string>('all')
 const timeOrder = ref<'newest' | 'oldest'>('newest')
+const hidePurchased = ref(false)
 const editingPriceId = ref<string | null>(null)
 const editingPriceVal = ref<string>('')
 const editingQtyId = ref<string | null>(null)
 const editingQtyVal = ref<string>('')
 const editingNoteId = ref<string | null>(null)
 const editingNoteVal = ref<string>('')
+
+const storeTabs = computed<Array<'all' | StoreId>>(() => ['all', ...STORE_ORDER])
+const activeStoreIndex = computed(() => storeTabs.value.indexOf(selectedStore.value))
+
+const authorTabs = computed<Array<'all' | string>>(() => [
+  'all',
+  ...props.participants.map((p) => p.id),
+])
+const activeAuthorIndex = computed(() => authorTabs.value.indexOf(selectedAuthor.value))
 
 const participantMap = computed(() => {
   const map = new Map<string, ParticipantRecord>()
@@ -83,6 +94,9 @@ const filteredItems = computed(() => {
   }
   if (selectedAuthor.value !== 'all') {
     list = list.filter((i) => i.addedBy === selectedAuthor.value)
+  }
+  if (hidePurchased.value) {
+    list = list.filter((i) => !i.purchased)
   }
 
   return [...list].sort((a, b) => {
@@ -275,91 +289,105 @@ function commitPriceEdit(item: ItemRecord) {
       </div>
     </div>
 
-    <!-- Filter bar: Store + Author + Time sort (clean horizontal scroll on mobile) -->
-    <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
-      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-        <button
-          type="button"
-          :aria-pressed="selectedStore === 'all'"
-          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors duration-150"
-          :class="
-            selectedStore === 'all'
-              ? 'bg-surface-3 text-contrast border-surface-5'
-              : 'bg-transparent text-secondary border-transparent hover:bg-surface-2 hover:text-primary'
-          "
-          @click="selectedStore = 'all'"
-        >
-          <span>Все</span>
-          <span class="font-mono text-secondary tabular-figures">{{ approvedItems.length }}</span>
-        </button>
-
-        <button
-          v-for="storeId in STORE_ORDER"
-          :key="storeId"
-          type="button"
-          :aria-pressed="selectedStore === storeId"
-          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors duration-150"
-          :class="
-            selectedStore === storeId
-              ? 'bg-surface-3 text-contrast border-surface-5'
-              : 'bg-transparent text-secondary border-transparent hover:bg-surface-2 hover:text-primary'
-          "
-          @click="selectedStore = storeId"
-        >
-          <span class="h-1.5 w-1.5 rounded-full" :class="STORES[storeId].dotClass" aria-hidden="true" />
-          <span>{{ STORES[storeId].shortName }}</span>
-          <span class="font-mono text-secondary tabular-figures">
-            {{ summary.byStore[storeId].count }}
-          </span>
-        </button>
-      </div>
-
-      <!-- Author filter & time sort -->
-      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-        <template v-if="participants.length > 1">
-          <button
-            type="button"
-            class="h-8 px-2.5 rounded-lg border text-xs font-medium shrink-0 whitespace-nowrap transition-colors duration-150"
-            :class="
-              selectedAuthor === 'all'
-                ? 'bg-surface-3 text-contrast border-surface-5'
-                : 'bg-transparent text-secondary border-surface-4 hover:text-contrast'
-            "
-            @click="selectedAuthor = 'all'"
-          >
-            Все авторы
-          </button>
-          <button
-            v-for="p in participants"
-            :key="p.id"
-            type="button"
-            class="h-8 px-2.5 rounded-lg border text-xs font-medium shrink-0 whitespace-nowrap transition-colors duration-150"
-            :class="
-              selectedAuthor === p.id
-                ? 'bg-surface-3 text-contrast border-surface-5'
-                : 'bg-transparent text-secondary border-surface-4 hover:text-contrast'
-            "
-            @click="selectedAuthor = p.id"
-          >
-            {{ p.name }}
-          </button>
-        </template>
-
-        <button
-          type="button"
-          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-xs text-primary hover:text-contrast inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors duration-150"
-          @click="timeOrder = timeOrder === 'newest' ? 'oldest' : 'newest'"
-        >
-          <ArrowDownUp class="h-3.5 w-3.5 text-secondary" :stroke-width="1.5" aria-hidden="true" />
-          <span>{{ timeOrder === 'newest' ? 'Сначала новые' : 'Сначала старые' }}</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Single receipt-style list container -->
+    <!-- Unified Shopping List Card (Noctrinth sliding filter toolbar + receipt list + footer) -->
     <div class="card-surface overflow-hidden">
+      <!-- Toolbar inside card: no scattered rows -->
+      <div class="border-b border-surface-4 bg-surface-1/40 divide-y divide-surface-4">
+        <!-- Row 1: Store sliding tabs -->
+        <div class="px-3 py-2.5 sm:px-4 flex items-center justify-between gap-2.5">
+          <SlidingTabs :active-index="activeStoreIndex" size="sm" color="brand" class="max-w-full">
+            <template #default="{ tabClass }">
+              <button
+                type="button"
+                data-tab
+                :aria-pressed="selectedStore === 'all'"
+                :class="tabClass(0)"
+                @click="selectedStore = 'all'"
+              >
+                <span>Все</span>
+                <span class="font-mono text-[11px] opacity-75 tabular-figures">
+                  {{ approvedItems.length }}
+                </span>
+              </button>
+
+              <button
+                v-for="(storeId, idx) in STORE_ORDER"
+                :key="storeId"
+                type="button"
+                data-tab
+                :aria-pressed="selectedStore === storeId"
+                :class="tabClass(idx + 1)"
+                @click="selectedStore = storeId"
+              >
+                <span class="h-1.5 w-1.5 rounded-full shrink-0" :class="STORES[storeId].dotClass" aria-hidden="true" />
+                <span>{{ STORES[storeId].shortName }}</span>
+                <span class="font-mono text-[11px] opacity-75 tabular-figures">
+                  {{ summary.byStore[storeId].count }}
+                </span>
+              </button>
+            </template>
+          </SlidingTabs>
+        </div>
+
+        <!-- Row 2: Author sliding tabs + sort + hide purchased -->
+        <div class="px-3 py-2 sm:px-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <SlidingTabs
+            v-if="participants.length > 1"
+            :active-index="activeAuthorIndex"
+            size="xs"
+            color="neutral"
+            class="max-w-full"
+          >
+            <template #default="{ tabClass }">
+              <button
+                type="button"
+                data-tab
+                :class="tabClass(0)"
+                @click="selectedAuthor = 'all'"
+              >
+                Все авторы
+              </button>
+              <button
+                v-for="(p, idx) in participants"
+                :key="p.id"
+                type="button"
+                data-tab
+                :class="tabClass(idx + 1)"
+                @click="selectedAuthor = p.id"
+              >
+                {{ p.name }}
+              </button>
+            </template>
+          </SlidingTabs>
+
+          <div class="flex items-center gap-1.5 sm:ml-auto overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              class="h-7 px-2.5 rounded-lg border text-[11px] font-medium shrink-0 whitespace-nowrap transition-colors duration-150"
+              :class="
+                hidePurchased
+                  ? 'border-green/40 bg-green/10 text-green'
+                  : 'border-surface-4 bg-surface-2 text-secondary hover:text-contrast'
+              "
+              @click="hidePurchased = !hidePurchased"
+            >
+              {{ hidePurchased ? 'Скрыты купленные' : 'Скрыть купленные' }}
+            </button>
+
+            <button
+              type="button"
+              class="h-7 px-2.5 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-[11px] text-primary hover:text-contrast inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors duration-150"
+              @click="timeOrder = timeOrder === 'newest' ? 'oldest' : 'newest'"
+            >
+              <ArrowDownUp class="h-3 w-3 text-secondary" :stroke-width="1.5" aria-hidden="true" />
+              <span>{{ timeOrder === 'newest' ? 'Сначала новые' : 'Сначала старые' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="filteredItems.length === 0" class="px-5 py-10 text-center text-sm text-secondary">
-        Список пуст — вставь ссылку из КБ, Бристоля или Пятёрочки выше
+        {{ hidePurchased ? 'Все позиции уже куплены' : 'Список пуст — добавь товары через расширение или форму выше' }}
       </div>
 
       <template v-else>
@@ -367,17 +395,17 @@ function commitPriceEdit(item: ItemRecord) {
           <div
             v-for="item in filteredItems"
             :key="item.id"
-            class="px-4 py-3.5 sm:px-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between transition-colors duration-150"
+            class="px-3.5 py-3.5 sm:px-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between transition-colors duration-150"
             :class="item.purchased ? 'opacity-60' : 'hover:bg-surface-3/40'"
           >
-            <!-- Left: checkbox + info -->
+            <!-- Left: Noctrinth-style circular check button + info -->
             <div class="flex items-start gap-3 min-w-0 flex-1">
               <button
                 type="button"
                 role="checkbox"
                 :aria-checked="item.purchased"
                 :aria-label="item.purchased ? 'Снять отметку куплено' : 'Отметить как куплено'"
-                class="mt-0.5 h-4 w-4 rounded border flex items-center justify-center shrink-0 transition-colors duration-150"
+                class="mt-0.5 size-5 rounded-full border flex items-center justify-center shrink-0 transition-all duration-150 active:scale-90"
                 :class="
                   item.purchased
                     ? 'bg-green border-green text-[#0b1f14]'
@@ -385,7 +413,7 @@ function commitPriceEdit(item: ItemRecord) {
                 "
                 @click="togglePurchased(item)"
               >
-                <Check v-if="item.purchased" class="h-3 w-3" :stroke-width="2.5" aria-hidden="true" />
+                <Check v-if="item.purchased" class="h-3 w-3" :stroke-width="2.75" aria-hidden="true" />
               </button>
 
               <img
