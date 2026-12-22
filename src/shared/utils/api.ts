@@ -187,6 +187,38 @@ export const api = {
     })
   },
 
+  adminListRooms() {
+    return request<{
+      rooms: Array<{
+        id: string
+        code: string
+        title: string
+        adminParticipantId: string | null
+        participants: Array<{ id: string; name: string; login: string | null }>
+      }>
+    }>('/api/admin/rooms')
+  },
+
+  adminSetRoomAdmin(code: string, participantId: string) {
+    return request<{ ok: boolean; snapshot: PartySnapshot }>(
+      `/api/admin/rooms/${encodeURIComponent(code)}/admin`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ participantId }),
+      },
+    )
+  },
+
+  transferAdmin(code: string, targetParticipantId: string) {
+    return request<{ ok: boolean; snapshot: PartySnapshot }>(
+      `/api/parties/${encodeURIComponent(code)}/admin`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ targetParticipantId }),
+      },
+    )
+  },
+
   createParty(payload: {
     title: string
     dateTime?: string
@@ -430,12 +462,12 @@ export const api = {
     }
   },
 
-  slapAdmin(code: string, fromParticipantId?: string) {
+  slapAdmin(code: string, fromParticipantId?: string, targetParticipantId?: string) {
     return request<{ ok: boolean; cooldownUntil: number; event: SlapAdminEvent }>(
       `/api/parties/${encodeURIComponent(code)}/slap-admin`,
       {
         method: 'POST',
-        body: JSON.stringify({ fromParticipantId }),
+        body: JSON.stringify({ fromParticipantId, targetParticipantId }),
       },
     )
   },

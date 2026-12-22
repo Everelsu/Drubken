@@ -107,6 +107,35 @@
   color: #d99b38;
 }
 
+.drubken-ext-fab__price-edit {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 233, 222, 0.12);
+  background: #262421;
+}
+
+.drubken-ext-fab__price-edit input {
+  width: 58px;
+  background: transparent;
+  border: 0;
+  color: #d99b38;
+  font-size: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-weight: 500;
+  outline: none;
+  padding: 0;
+}
+
+.drubken-ext-fab__price-edit span {
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #8a847a;
+}
+
 .drubken-ext-fab__units {
   display: flex;
   gap: 4px;
@@ -165,12 +194,17 @@
   color: #efe9de;
 }
 
-.drubken-ext-fab__qty span {
-  min-width: 24px;
+.drubken-ext-fab__qty span,
+.drubken-ext-fab__qty input {
+  width: 42px;
   text-align: center;
   font-size: 12px;
   font-family: ui-monospace, Consolas, monospace;
   color: #efe9de;
+  background: transparent;
+  border: 0;
+  outline: none;
+  padding: 0;
 }
 
 .drubken-ext-fab__submit {

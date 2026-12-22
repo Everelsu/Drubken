@@ -434,6 +434,13 @@
       const rect = card.getBoundingClientRect()
       if (rect.width < 130 || rect.height < 160 || rect.width > 520) continue
       if (!card.querySelector('img')) continue
+      // On product detail pages, never put a catalog "+ Drubken" button on the main product hero photo
+      if (isProductPage()) {
+        const cardLink = card.querySelector('a[href*="/product/"], a[href*="/catalog/"]')
+        if (!cardLink) continue
+        const href = absoluteUrl(cardLink.getAttribute('href'))
+        if (!href || href === window.location.href) continue
+      }
 
       card.dataset.drubkenBound = '1'
       const style = window.getComputedStyle(card)
@@ -493,6 +500,8 @@
   let fabQty = 1
   let fabUnit = 'шт'
   let fabUnitLocked = false
+  let fabPrice = 0
+  let fabPriceLocked = false
   let lastFabUrl = ''
 
   function stepForUnit(u) {
@@ -506,11 +515,11 @@
     return 1
   }
 
-  function formatFabPrice(price, unit) {
-    if (!price || price <= 0) return 'Цена не найдена'
-    if (unit === 'кг') return `${price} ₽/кг`
-    if (unit === 'л') return `${price} ₽/л`
-    return `${price} ₽`
+  function priceSuffixForUnit(unit) {
+    if (unit === 'кг') return '₽/кг'
+    if (unit === 'л') return '₽/л'
+    if (unit === 'шт') return '₽/шт'
+    return '₽'
   }
 
   function renderProductFab() {
@@ -529,16 +538,23 @@
       if (!fabUnitLocked && data.unit && data.unit !== fabUnit) {
         fabUnit = data.unit
         fabQty = defaultQtyForUnit(fabUnit)
-        const qtySpan = fabEl.querySelector('[data-qty]')
-        if (qtySpan) qtySpan.textContent = String(fabQty)
+        const qtyInput = fabEl.querySelector('[data-qty-input]')
+        if (qtyInput && document.activeElement !== qtyInput) qtyInput.value = String(fabQty)
         fabEl.querySelectorAll('[data-unit]').forEach((b) => {
           b.dataset.active = b.dataset.unit === fabUnit ? '1' : '0'
         })
       }
+      if (!fabPriceLocked && data.price > 0 && data.price !== fabPrice) {
+        fabPrice = data.price
+        const priceInput = fabEl.querySelector('[data-price-input]')
+        if (priceInput && document.activeElement !== priceInput) {
+          priceInput.value = String(fabPrice)
+        }
+      }
       const titleNode = fabEl.querySelector('.drubken-ext-fab__title')
-      const priceNode = fabEl.querySelector('.drubken-ext-fab__price')
+      const suffixNode = fabEl.querySelector('[data-price-suffix]')
       if (titleNode) titleNode.textContent = data.title
-      if (priceNode) priceNode.textContent = formatFabPrice(data.price, fabUnit)
+      if (suffixNode) suffixNode.textContent = priceSuffixForUnit(fabUnit)
       if (data.imageUrl) {
         const existingImg = fabEl.querySelector('.drubken-ext-fab__img')
         if (existingImg) {
@@ -563,6 +579,8 @@
     fabUnit = data.unit || 'шт'
     fabQty = defaultQtyForUnit(fabUnit)
     fabUnitLocked = false
+    fabPrice = data.price || 0
+    fabPriceLocked = false
     if (fabEl) fabEl.remove()
 
     let showSetup = false
@@ -579,14 +597,17 @@
         ${data.imageUrl ? `<img class="drubken-ext-fab__img" src="${data.imageUrl}" alt="" />` : ''}
         <div class="drubken-ext-fab__meta">
           <div class="drubken-ext-fab__title"></div>
-          <div class="drubken-ext-fab__price"></div>
+          <div class="drubken-ext-fab__price-edit">
+            <input type="text" inputmode="decimal" data-price-input value="${fabPrice > 0 ? fabPrice : ''}" placeholder="Цена" title="Можно поменять цену вручную" />
+            <span data-price-suffix>${priceSuffixForUnit(fabUnit)}</span>
+          </div>
         </div>
       </div>
       <div class="drubken-ext-fab__units">${unitButtonsHtml}</div>
       <div class="drubken-ext-fab__actions">
         <div class="drubken-ext-fab__qty">
           <button type="button" data-act="dec">−</button>
-          <span data-qty>${fabQty}</span>
+          <input type="text" inputmode="decimal" data-qty-input value="${fabQty}" title="Введи количество с клавиатуры" />
           <button type="button" data-act="inc">+</button>
         </div>
         <button type="button" class="drubken-ext-fab__submit" data-mode="approved">В Drubken</button>
@@ -602,27 +623,42 @@
     `
 
     fabEl.querySelector('.drubken-ext-fab__title').textContent = data.title
-    fabEl.querySelector('.drubken-ext-fab__price').textContent = formatFabPrice(data.price, fabUnit)
 
-    const qtySpan = fabEl.querySelector('[data-qty]')
-    const priceNode = fabEl.querySelector('.drubken-ext-fab__price')
+    const qtyInput = fabEl.querySelector('[data-qty-input]')
+    const priceInput = fabEl.querySelector('[data-price-input]')
+    const suffixNode = fabEl.querySelector('[data-price-suffix]')
     const submitBtn = fabEl.querySelector('[data-mode="approved"]')
     const proposeBtn = fabEl.querySelector('[data-mode="proposed"]')
     const statusText = fabEl.querySelector('[data-status-text]')
     const setupForm = fabEl.querySelector('.drubken-ext-fab__setup')
     const setupUrlInput = fabEl.querySelector('[data-setup-url]')
 
+    priceInput.addEventListener('input', () => {
+      fabPriceLocked = true
+      const parsed = Number(priceInput.value.replace(',', '.').replace(/[^\d.]/g, ''))
+      fabPrice = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0
+    })
+
+    qtyInput.addEventListener('input', () => {
+      const parsed = Number(qtyInput.value.replace(',', '.'))
+      if (Number.isFinite(parsed) && parsed > 0) {
+        fabQty = fabUnit === 'кг' || fabUnit === 'л' ? Math.round(parsed * 100) / 100 : Math.round(parsed)
+      }
+    })
+    qtyInput.addEventListener('blur', () => {
+      qtyInput.value = String(fabQty)
+    })
+
     fabEl.querySelectorAll('[data-unit]').forEach((unitBtn) => {
       unitBtn.addEventListener('click', () => {
         fabUnit = unitBtn.dataset.unit || 'шт'
         fabUnitLocked = true
         fabQty = defaultQtyForUnit(fabUnit)
-        qtySpan.textContent = String(fabQty)
+        qtyInput.value = String(fabQty)
         fabEl.querySelectorAll('[data-unit]').forEach((b) => {
           b.dataset.active = b.dataset.unit === fabUnit ? '1' : '0'
         })
-        const fresh = extractProductFromPage()
-        if (priceNode) priceNode.textContent = formatFabPrice(fresh.price, fabUnit)
+        if (suffixNode) suffixNode.textContent = priceSuffixForUnit(fabUnit)
       })
     })
 
@@ -631,13 +667,13 @@
       const next = Math.round((fabQty - step) * 100) / 100
       if (next >= step) {
         fabQty = next
-        qtySpan.textContent = String(fabQty)
+        qtyInput.value = String(fabQty)
       }
     })
     fabEl.querySelector('[data-act="inc"]').addEventListener('click', () => {
       const step = stepForUnit(fabUnit)
       fabQty = Math.round((fabQty + step) * 100) / 100
-      qtySpan.textContent = String(fabQty)
+      qtyInput.value = String(fabQty)
     })
 
     function updateStatusFromState(st) {
@@ -681,12 +717,13 @@
 
     function sendFabItem(btn, status, defaultLabel) {
       const fresh = extractProductFromPage()
+      const finalPrice = fabPriceLocked ? fabPrice : (fabPrice || fresh.price || 0)
       btn.disabled = true
       btn.textContent = '...'
       chrome.runtime.sendMessage(
         {
           type: 'ADD_ITEM',
-          item: { ...fresh, quantity: fabQty, unit: fabUnit, splitMode: 'all', status },
+          item: { ...fresh, price: finalPrice, quantity: fabQty, unit: fabUnit, splitMode: 'all', status },
         },
         (res) => {
           btn.disabled = false

@@ -31,6 +31,7 @@ export interface PartyRecord {
   locationNote: string
   locationLat: number | null
   locationLng: number | null
+  adminParticipantId: string | null
   createdAt: string
 }
 

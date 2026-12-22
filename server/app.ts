@@ -11,6 +11,7 @@ import {
   adminExecSql,
   adminGetTableRows,
   adminInsertRow,
+  adminListRoomsWithMembers,
   adminListTables,
   adminUpdateRow,
   claimExistingParticipant,
@@ -30,6 +31,7 @@ import {
   loginUser,
   recordAdminSlap,
   registerUser,
+  setPartyAdmin,
   setPartySlapCooldown,
   toggleItemVote,
   toggleSettlement,
@@ -259,6 +261,24 @@ app.post('/api/admin/sql', async (c) => {
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : 'Ошибка SQL' }, 400)
   }
+})
+
+app.get('/api/admin/rooms', async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: 'Доступ только для @relsev' }, 403)
+  return c.json({ rooms: await adminListRoomsWithMembers() })
+})
+
+app.patch('/api/admin/rooms/:code/admin', async (c) => {
+  if (!(await requireAdmin(c))) return c.json({ error: 'Доступ только для @relsev' }, 403)
+  const code = c.req.param('code').toLowerCase()
+  const party = await getPartyByCode(code)
+  if (!party) return c.json({ error: 'Комната не найдена' }, 404)
+  const body = await readJson<{ participantId?: string }>(c)
+  if (!body.participantId) return c.json({ error: 'Укажи участника' }, 400)
+  const ok = await setPartyAdmin(party.id, body.participantId)
+  if (!ok) return c.json({ error: 'Участник не найден в этой комнате' }, 404)
+  const snapshot = await notifyRoom(code)
+  return c.json({ ok: true, snapshot })
 })
 
 app.get('/api/extension.zip', (c) => {
@@ -577,15 +597,55 @@ app.post('/api/parties/:code/settlements/toggle', async (c) => {
   return c.json({ ok: true, snapshot })
 })
 
+app.post('/api/parties/:code/admin', async (c) => {
+  const code = c.req.param('code').toLowerCase()
+  const snapshot = await getPartySnapshotByCode(code)
+  if (!snapshot) return c.json({ error: 'Комната не найдена' }, 404)
+
+  const authUser = await getUserBySessionToken(readBearerToken(c))
+  if (!authUser) return c.json({ error: 'Нужно войти в аккаунт' }, 401)
+
+  const currentAdmin =
+    snapshot.participants.find((p) => p.id === snapshot.party.adminParticipantId) ||
+    snapshot.participants[0] ||
+    null
+
+  const isServiceCreator = authUser.login.toLowerCase() === ADMIN_LOGIN
+  const isRoomAdmin = Boolean(currentAdmin && currentAdmin.userId === authUser.id)
+  if (!isServiceCreator && !isRoomAdmin) {
+    return c.json({ error: 'Передать админа может только текущий админ комнаты' }, 403)
+  }
+
+  const body = await readJson<{ targetParticipantId?: string }>(c)
+  if (!body.targetParticipantId) {
+    return c.json({ error: 'Укажи нового админа' }, 400)
+  }
+
+  const ok = await setPartyAdmin(snapshot.party.id, body.targetParticipantId)
+  if (!ok) return c.json({ error: 'Участник не найден в комнате' }, 404)
+
+  const fresh = await notifyRoom(code)
+  return c.json({ ok: true, snapshot: fresh })
+})
+
 app.post('/api/parties/:code/slap-admin', async (c) => {
   const code = c.req.param('code').toLowerCase()
   const snapshot = await getPartySnapshotByCode(code)
   if (!snapshot) return c.json({ error: 'Комната не найдена' }, 404)
 
-  const admin = snapshot.participants[0]
-  if (!admin) return c.json({ error: 'В комнате нет админа' }, 400)
+  const body = await readJson<{ fromParticipantId?: string; targetParticipantId?: string }>(c)
+  const admin =
+    snapshot.participants.find((p) => p.id === snapshot.party.adminParticipantId) ||
+    snapshot.participants[0] ||
+    null
 
-  const body = await readJson<{ fromParticipantId?: string }>(c)
+  const target =
+    (body.targetParticipantId
+      ? snapshot.participants.find((p) => p.id === body.targetParticipantId)
+      : null) || admin
+
+  if (!target) return c.json({ error: 'В комнате нет участников' }, 400)
+
   const authUser = await getUserBySessionToken(readBearerToken(c))
   const attacker =
     snapshot.participants.find((p) => p.id === body.fromParticipantId) ||
@@ -614,15 +674,15 @@ app.post('/api/parties/:code/slap-admin', async (c) => {
     partyId: snapshot.party.id,
     fromParticipantId: attacker?.id ?? null,
     fromName,
-    targetParticipantId: admin.id,
+    targetParticipantId: target.id,
   })
 
   const event = {
     id: slapId,
     fromParticipantId: attacker?.id ?? null,
     fromName,
-    targetParticipantId: admin.id,
-    targetName: admin.name,
+    targetParticipantId: target.id,
+    targetName: target.name,
     cooldownUntil,
     at: now,
   }

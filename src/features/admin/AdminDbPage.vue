@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   ChevronLeft,
   ChevronRight,
+  Crown,
   Database,
   Pencil,
   Play,
@@ -48,6 +49,43 @@ const formValues = ref<Record<string, string>>({})
 const formNulls = ref<Record<string, boolean>>({})
 const savingRow = ref(false)
 const rowError = ref('')
+
+// Room admins management panel
+const showRoomAdmins = ref(false)
+const adminRooms = ref<
+  Array<{
+    id: string
+    code: string
+    title: string
+    adminParticipantId: string | null
+    participants: Array<{ id: string; name: string; login: string | null }>
+  }>
+>([])
+const loadingRooms = ref(false)
+
+async function loadAdminRooms() {
+  loadingRooms.value = true
+  try {
+    const res = await api.adminListRooms()
+    adminRooms.value = res.rooms
+  } catch (err) {
+    errorText.value = err instanceof Error ? err.message : 'Ошибка загрузки комнат'
+  } finally {
+    loadingRooms.value = false
+  }
+}
+
+async function handleSetRoomAdmin(roomCode: string, participantId: string) {
+  errorText.value = ''
+  try {
+    await api.adminSetRoomAdmin(roomCode, participantId)
+    statusText.value = `Админ комнаты ${roomCode} обновлён`
+    await loadAdminRooms()
+    if (activeTable.value === 'parties') await loadRows()
+  } catch (err) {
+    errorText.value = err instanceof Error ? err.message : 'Не удалось назначить админа'
+  }
+}
 
 // SQL console
 const showSql = ref(false)
@@ -314,6 +352,17 @@ onMounted(async () => {
         </div>
 
         <div class="flex items-center gap-2">
+          <Button
+            type="base"
+            size="sm"
+            @click="
+              showRoomAdmins = !showRoomAdmins;
+              if (showRoomAdmins && adminRooms.length === 0) void loadAdminRooms()
+            "
+          >
+            <Crown class="h-3.5 w-3.5 text-brand" :stroke-width="1.5" />
+            Админы комнат
+          </Button>
           <Button type="base" size="sm" @click="showSql = !showSql">
             <Terminal class="h-3.5 w-3.5" :stroke-width="1.5" />
             SQL
@@ -331,6 +380,43 @@ onMounted(async () => {
             <Plus class="h-3.5 w-3.5" :stroke-width="1.5" />
             Строка
           </Button>
+        </div>
+      </div>
+
+      <!-- Room Admins Manager -->
+      <div v-if="showRoomAdmins" class="card-surface p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-medium text-primary">Назначение админов комнат</span>
+          <Button type="quiet" size="sm" :loading="loadingRooms" @click="loadAdminRooms">
+            Обновить
+          </Button>
+        </div>
+        <div v-if="adminRooms.length === 0" class="text-xs text-secondary">Комнат пока нет</div>
+        <div v-else class="divide-y divide-surface-4 rounded-lg border border-surface-4 bg-surface-1 overflow-hidden">
+          <div
+            v-for="room in adminRooms"
+            :key="room.id"
+            class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+          >
+            <div class="min-w-0">
+              <span class="font-medium text-contrast">{{ room.title }}</span>
+              <span class="ml-2 font-mono text-secondary">{{ room.code }}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-secondary">Админ:</span>
+              <select
+                v-if="room.participants.length > 0"
+                :value="room.adminParticipantId || ''"
+                class="h-8 rounded-lg border border-surface-4 bg-surface-2 px-2.5 text-xs text-contrast focus:outline-none focus:border-surface-5"
+                @change="handleSetRoomAdmin(room.code, ($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="m in room.participants" :key="m.id" :value="m.id">
+                  {{ m.name }}{{ m.login ? ` (@${m.login})` : '' }}
+                </option>
+              </select>
+              <span v-else class="text-secondary">нет участников</span>
+            </div>
+          </div>
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, Copy, Hand, ListChecks, MapPin, Pencil } from 'lucide-vue-next'
+import { Check, Copy, Crown, Hand, ListChecks, MapPin, Pencil } from 'lucide-vue-next'
 import Button from '@/shared/ui/Button.vue'
 import IconButton from '@/shared/ui/IconButton.vue'
 import Input from '@/shared/ui/Input.vue'
@@ -53,10 +53,13 @@ const editDateTime = ref('')
 const savingRoom = ref(false)
 let unsubscribeSse: (() => void) | null = null
 
-// Slap admin state
+// Slap participant state
 const slapCooldownUntil = ref(0)
 const slapRemainingSec = ref(0)
 const slapping = ref(false)
+const slapTargetId = ref('')
+const transferAdminModal = ref<InstanceType<typeof NewModal> | null>(null)
+const transferringAdmin = ref(false)
 const slappedBanner = ref<{
   totalCount: number
   offline: boolean
@@ -68,7 +71,38 @@ let slapShakeTimer: ReturnType<typeof setTimeout> | null = null
 let slapBannerTimer: ReturnType<typeof setTimeout> | null = null
 let slapNoticeTimer: ReturnType<typeof setTimeout> | null = null
 
-const adminParticipant = computed(() => snapshot.value?.participants[0] ?? null)
+// Optimistic item updates with debounce so +/- feels instant
+const pendingItemPatches = new Map<string, Record<string, unknown>>()
+const pendingItemTimers = new Map<string, ReturnType<typeof setTimeout>>()
+let inFlightItemUpdates = 0
+
+const adminParticipant = computed(() => {
+  if (!snapshot.value || snapshot.value.participants.length === 0) return null
+  const id = snapshot.value.party.adminParticipantId
+  return (
+    (id ? snapshot.value.participants.find((p) => p.id === id) : null) ||
+    snapshot.value.participants[0]
+  )
+})
+
+const canTransferAdmin = computed(() => {
+  if (!snapshot.value || snapshot.value.participants.length < 2) return false
+  if (user.value?.login.toLowerCase() === 'relsev') return true
+  return Boolean(
+    currentParticipant.value &&
+      adminParticipant.value &&
+      currentParticipant.value.id === adminParticipant.value.id,
+  )
+})
+
+const effectiveSlapTarget = computed(() => {
+  if (!snapshot.value || snapshot.value.participants.length === 0) return null
+  return (
+    snapshot.value.participants.find((p) => p.id === slapTargetId.value) ||
+    adminParticipant.value ||
+    snapshot.value.participants[0]
+  )
+})
 
 function syncSlapCooldown(untilMs: number) {
   slapCooldownUntil.value = Math.max(slapCooldownUntil.value, untilMs)
@@ -151,7 +185,7 @@ function handleSlapEvent(ev: SlapAdminEvent) {
     })
     void api.ackSlaps(code.value, currentParticipant.value.id, [ev.id]).catch(() => {})
   } else {
-    slapNotice.value = `${ev.fromName} пизданул(а) по админу (${ev.targetName})`
+    slapNotice.value = `${ev.fromName} пизданул(а) по ${ev.targetName}`
     if (slapNoticeTimer) clearTimeout(slapNoticeTimer)
     slapNoticeTimer = setTimeout(() => {
       slapNotice.value = ''
@@ -178,11 +212,12 @@ async function checkPendingSlaps(roomCode: string, participantId: string, offlin
   }
 }
 
-async function handleSlapAdmin() {
-  if (slapRemainingSec.value > 0 || slapping.value || !adminParticipant.value) return
+async function handleSlapTarget() {
+  const target = effectiveSlapTarget.value
+  if (slapRemainingSec.value > 0 || slapping.value || !target) return
   slapping.value = true
   try {
-    const res = await api.slapAdmin(code.value, currentParticipant.value?.id)
+    const res = await api.slapAdmin(code.value, currentParticipant.value?.id, target.id)
     handleSlapEvent(res.event)
   } catch (err) {
     const msg = err instanceof Error ? err.message : ''
@@ -192,6 +227,18 @@ async function handleSlapAdmin() {
     }
   } finally {
     slapping.value = false
+  }
+}
+
+async function handleTransferAdmin(targetId: string) {
+  if (transferringAdmin.value) return
+  transferringAdmin.value = true
+  try {
+    const res = await api.transferAdmin(code.value, targetId)
+    if (res.snapshot) snapshot.value = res.snapshot
+    transferAdminModal.value?.hide()
+  } finally {
+    transferringAdmin.value = false
   }
 }
 
@@ -254,6 +301,7 @@ async function loadRoom(roomCode: string) {
     unsubscribeSse = api.subscribeParty(
       roomCode,
       (fresh) => {
+        if (pendingItemPatches.size > 0 || inFlightItemUpdates > 0) return
         snapshot.value = fresh
       },
       handleSlapEvent,
@@ -284,6 +332,8 @@ onBeforeUnmount(() => {
   if (slapShakeTimer) clearTimeout(slapShakeTimer)
   if (slapBannerTimer) clearTimeout(slapBannerTimer)
   if (slapNoticeTimer) clearTimeout(slapNoticeTimer)
+  for (const t of pendingItemTimers.values()) clearTimeout(t)
+  pendingItemTimers.clear()
   document.documentElement.classList.remove('drubken-shaking')
 })
 
@@ -385,7 +435,28 @@ async function handleAddItem(payload: {
   }
 }
 
-async function handleUpdateItem(
+async function flushItemPatch(itemId: string) {
+  const patch = pendingItemPatches.get(itemId)
+  if (!patch) return
+  pendingItemPatches.delete(itemId)
+  const timer = pendingItemTimers.get(itemId)
+  if (timer) {
+    clearTimeout(timer)
+    pendingItemTimers.delete(itemId)
+  }
+
+  inFlightItemUpdates += 1
+  try {
+    const res = await api.updateItem(code.value, itemId, patch)
+    if (pendingItemPatches.size === 0 && inFlightItemUpdates === 1) {
+      snapshot.value = res.snapshot
+    }
+  } finally {
+    inFlightItemUpdates = Math.max(0, inFlightItemUpdates - 1)
+  }
+}
+
+function handleUpdateItem(
   itemId: string,
   patch: {
     quantity?: number
@@ -396,8 +467,37 @@ async function handleUpdateItem(
     paidBy?: string | null
   },
 ) {
-  const res = await api.updateItem(code.value, itemId, patch)
-  snapshot.value = res.snapshot
+  // Instant optimistic UI update
+  if (snapshot.value) {
+    const idx = snapshot.value.items.findIndex((i) => i.id === itemId)
+    if (idx !== -1) {
+      snapshot.value = {
+        ...snapshot.value,
+        items: snapshot.value.items.map((item, i) =>
+          i === idx ? { ...item, ...patch } : item,
+        ),
+      }
+    }
+  }
+
+  const merged = { ...(pendingItemPatches.get(itemId) ?? {}), ...patch }
+  pendingItemPatches.set(itemId, merged)
+
+  const existingTimer = pendingItemTimers.get(itemId)
+  if (existingTimer) clearTimeout(existingTimer)
+
+  // Debounce rapid +/- clicks, send instant for checkbox/status
+  const shouldDebounce = patch.quantity !== undefined && patch.purchased === undefined && patch.status === undefined
+  if (shouldDebounce) {
+    pendingItemTimers.set(
+      itemId,
+      setTimeout(() => {
+        void flushItemPatch(itemId)
+      }, 260),
+    )
+  } else {
+    void flushItemPatch(itemId)
+  }
 }
 
 async function handleVoteItem(itemId: string) {
@@ -569,27 +669,69 @@ async function handleSaveRoom() {
           </button>
 
           <button
-            v-if="adminParticipant"
+            v-if="canTransferAdmin"
             type="button"
-            :disabled="slapRemainingSec > 0 || slapping"
-            class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-150"
+            class="inline-flex items-center gap-1 rounded-md border border-surface-4 bg-surface-2 hover:border-surface-5 px-2 py-1 text-xs text-secondary hover:text-contrast transition-colors duration-150"
+            title="Передать права админа другому участнику"
+            @click="transferAdminModal?.show()"
+          >
+            <Crown class="h-3 w-3 text-brand" :stroke-width="1.5" aria-hidden="true" />
+            <span>Передать админа</span>
+          </button>
+
+          <div
+            v-if="effectiveSlapTarget"
+            class="inline-flex items-center rounded-md border overflow-hidden"
             :class="
               slapRemainingSec > 0
-                ? 'border-surface-4 bg-surface-2 text-secondary opacity-70 cursor-not-allowed font-mono tabular-figures'
-                : 'border-red/40 bg-red/10 text-red hover:bg-red/20'
+                ? 'border-surface-4 bg-surface-2 opacity-75'
+                : 'border-red/40 bg-red/10'
             "
-            :title="
-              slapRemainingSec > 0
-                ? `Подожди ${slapRemainingSec} сек`
-                : `Пиздануть по админу (${adminParticipant.name})`
-            "
-            @click="handleSlapAdmin"
           >
-            <Hand class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
-            <span>
-              {{ slapRemainingSec > 0 ? `КД ${slapRemainingSec}с` : 'Пиздануть админа' }}
-            </span>
-          </button>
+            <select
+              v-if="snapshot.participants.length > 1"
+              :value="effectiveSlapTarget.id"
+              aria-label="Кого пиздануть"
+              class="h-7 bg-transparent pl-2 pr-1 text-xs text-contrast focus:outline-none cursor-pointer border-r border-red/25"
+              @change="slapTargetId = ($event.target as HTMLSelectElement).value"
+            >
+              <option
+                v-for="p in snapshot.participants"
+                :key="p.id"
+                :value="p.id"
+                class="bg-surface-2 text-contrast"
+              >
+                {{ p.name }}{{ p.id === adminParticipant?.id ? ' (админ)' : '' }}
+              </option>
+            </select>
+            <button
+              type="button"
+              :disabled="slapRemainingSec > 0 || slapping"
+              class="inline-flex items-center gap-1.5 px-2.5 h-7 text-xs font-medium transition-colors duration-150"
+              :class="
+                slapRemainingSec > 0
+                  ? 'text-secondary cursor-not-allowed font-mono tabular-figures'
+                  : 'text-red hover:bg-red/20'
+              "
+              :title="
+                slapRemainingSec > 0
+                  ? `Подожди ${slapRemainingSec} сек`
+                  : `Пиздануть по ${effectiveSlapTarget.name}`
+              "
+              @click="handleSlapTarget"
+            >
+              <Hand class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+              <span>
+                {{
+                  slapRemainingSec > 0
+                    ? `КД ${slapRemainingSec}с`
+                    : snapshot.participants.length > 1
+                      ? 'Пиздануть'
+                      : 'Пиздануть админа'
+                }}
+              </span>
+            </button>
+          </div>
         </div>
 
         <!-- Location & map apps (Yandex Maps, Navigator, 2GIS, Google) -->
@@ -752,6 +894,35 @@ async function handleSaveRoom() {
       :items="snapshot.items"
       :summary="summary"
     />
+
+    <!-- Transfer admin modal -->
+    <NewModal ref="transferAdminModal" header="Передать админа комнаты" max-width="24rem">
+      <div v-if="snapshot" class="flex flex-col gap-2">
+        <p class="text-xs text-secondary mb-1">
+          Выбери участника, который станет новым админом комнаты.
+        </p>
+        <button
+          v-for="p in snapshot.participants"
+          :key="p.id"
+          type="button"
+          :disabled="transferringAdmin || p.id === adminParticipant?.id"
+          class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-left transition-colors disabled:opacity-50"
+          @click="handleTransferAdmin(p.id)"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <UserAvatar :name="p.name" :avatar-url="p.avatarUrl" :color="p.avatarColor" size="xs" />
+            <span class="text-sm text-contrast truncate">{{ p.name }}</span>
+          </div>
+          <span
+            v-if="p.id === adminParticipant?.id"
+            class="text-[11px] font-mono text-brand shrink-0"
+          >
+            текущий
+          </span>
+          <span v-else class="text-xs text-secondary shrink-0">Назначить</span>
+        </button>
+      </div>
+    </NewModal>
 
     <!-- Anyone in the room can edit title & date/time -->
     <NewModal ref="editRoomModal" header="Изменить комнату" max-width="26rem">

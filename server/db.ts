@@ -79,6 +79,7 @@ async function initSchema(): Promise<void> {
       location_note TEXT NOT NULL DEFAULT '',
       location_lat REAL,
       location_lng REAL,
+      admin_participant_id TEXT,
       slap_cooldown_until INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );`,
@@ -152,6 +153,7 @@ async function initSchema(): Promise<void> {
   await ensureColumn('parties', 'location_lat', 'REAL')
   await ensureColumn('parties', 'location_lng', 'REAL')
   await ensureColumn('parties', 'location_note', "TEXT NOT NULL DEFAULT ''")
+  await ensureColumn('parties', 'admin_participant_id', 'TEXT')
   await ensureColumn('parties', 'slap_cooldown_until', 'INTEGER NOT NULL DEFAULT 0')
   await ensureColumn('users', 'vk_id', 'TEXT')
   await ensureColumn('participants', 'user_id', 'TEXT REFERENCES users(id) ON DELETE SET NULL')
@@ -231,6 +233,7 @@ function mapParty(row: Record<string, unknown>): PartyRecord {
       row.location_lat !== null && row.location_lat !== undefined ? Number(row.location_lat) : null,
     locationLng:
       row.location_lng !== null && row.location_lng !== undefined ? Number(row.location_lng) : null,
+    adminParticipantId: row.admin_participant_id ? String(row.admin_participant_id) : null,
     createdAt: String(row.created_at),
   }
 }
@@ -572,6 +575,11 @@ export async function createParty(input: {
     sbpPhone: input.creatorSbpPhone ?? '',
   })
 
+  await execWrite('UPDATE parties SET admin_participant_id = ? WHERE id = ?', [
+    participant.id,
+    partyId,
+  ])
+
   const snapshot = (await getPartySnapshotByCode(code))!
   return { snapshot, participant, token }
 }
@@ -588,6 +596,68 @@ export async function getPartySlapCooldown(code: string): Promise<number> {
 
 export async function setPartySlapCooldown(code: string, untilMs: number): Promise<void> {
   await execWrite('UPDATE parties SET slap_cooldown_until = ? WHERE code = ?', [untilMs, code])
+}
+
+export async function setPartyAdmin(partyId: string, participantId: string): Promise<boolean> {
+  const member = await queryOne('SELECT id FROM participants WHERE party_id = ? AND id = ?', [
+    partyId,
+    participantId,
+  ])
+  if (!member) return false
+  await execWrite('UPDATE parties SET admin_participant_id = ? WHERE id = ?', [
+    participantId,
+    partyId,
+  ])
+  return true
+}
+
+export async function adminListRoomsWithMembers(): Promise<
+  Array<{
+    id: string
+    code: string
+    title: string
+    adminParticipantId: string | null
+    participants: Array<{ id: string; name: string; login: string | null }>
+  }>
+> {
+  const parties = await queryAll(
+    'SELECT id, code, title, admin_participant_id FROM parties ORDER BY created_at DESC LIMIT 100',
+  )
+  const parts = await queryAll(
+    `SELECT p.id, p.party_id, p.name, u.login AS user_login
+     FROM participants p
+     LEFT JOIN users u ON u.id = p.user_id
+     ORDER BY p.created_at ASC`,
+  )
+
+  const byParty = new Map<string, Array<{ id: string; name: string; login: string | null }>>()
+  for (const r of parts) {
+    const pid = String(r.party_id)
+    const list = byParty.get(pid) ?? []
+    list.push({
+      id: String(r.id),
+      name: String(r.name),
+      login: r.user_login ? String(r.user_login) : null,
+    })
+    byParty.set(pid, list)
+  }
+
+  return parties.map((p) => {
+    const id = String(p.id)
+    const members = byParty.get(id) ?? []
+    const storedAdmin = p.admin_participant_id ? String(p.admin_participant_id) : null
+    const effectiveAdmin =
+      storedAdmin && members.some((m) => m.id === storedAdmin)
+        ? storedAdmin
+        : (members[0]?.id ?? null)
+    return {
+      id,
+      code: String(p.code),
+      title: String(p.title),
+      adminParticipantId: effectiveAdmin,
+      participants: members,
+    }
+  })
 }
 
 export async function getPartySnapshotByCode(code: string): Promise<PartySnapshot | null> {

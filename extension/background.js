@@ -46,18 +46,39 @@ function getCandidateBases(serverUrl) {
   return [...new Set(list)]
 }
 
+async function fetchWithTimeout(url, init, timeoutMs = 12000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function smartFetch(serverUrl, path, init) {
   const bases = getCandidateBases(serverUrl)
+  const retryStatuses = new Set([408, 429, 502, 503, 504])
   let lastErr = null
+  let lastRes = null
 
-  for (const base of bases) {
-    try {
-      const res = await fetch(`${base}${path}`, init)
-      return { res, base }
-    } catch (err) {
-      lastErr = err
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      await new Promise((r) => setTimeout(r, attempt * 450))
+    }
+    for (const base of bases) {
+      try {
+        const res = await fetchWithTimeout(`${base}${path}`, init, 12000)
+        if (!retryStatuses.has(res.status)) {
+          return { res, base }
+        }
+        lastRes = { res, base }
+      } catch (err) {
+        lastErr = err
+      }
     }
   }
+  if (lastRes) return lastRes
   throw lastErr || new Error('Нет связи с сервером Drubken')
 }
 

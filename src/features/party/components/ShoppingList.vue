@@ -45,6 +45,8 @@ const selectedAuthor = ref<'all' | string>('all')
 const timeOrder = ref<'newest' | 'oldest'>('newest')
 const editingPriceId = ref<string | null>(null)
 const editingPriceVal = ref<string>('')
+const editingQtyId = ref<string | null>(null)
+const editingQtyVal = ref<string>('')
 
 const participantMap = computed(() => {
   const map = new Map<string, ParticipantRecord>()
@@ -114,6 +116,33 @@ function changeQty(item: ItemRecord, direction: 1 | -1) {
   const next = Math.round((item.quantity + direction * step) * 100) / 100
   if (next < min) return
   emit('updateItem', item.id, { quantity: next })
+}
+
+function startQtyEdit(item: ItemRecord) {
+  editingQtyId.value = item.id
+  editingQtyVal.value = String(item.quantity)
+}
+
+function commitQtyEdit(item: ItemRecord) {
+  if (editingQtyId.value !== item.id) return
+  editingQtyId.value = null
+  const unit = item.unit || 'шт'
+  const raw = Number(String(editingQtyVal.value).replace(',', '.'))
+  if (!Number.isFinite(raw) || raw <= 0) return
+  const next =
+    unit === 'кг' || unit === 'л'
+      ? Math.max(0.1, Math.round(raw * 100) / 100)
+      : Math.max(1, Math.round(raw))
+  if (next !== item.quantity) {
+    emit('updateItem', item.id, { quantity: next })
+  }
+}
+
+function unitPriceSuffix(unit: ItemUnit): string {
+  if (unit === 'кг') return '₽/кг'
+  if (unit === 'л') return '₽/л'
+  if (unit === 'шт') return '₽/шт'
+  return '₽'
 }
 
 function startPriceEdit(item: ItemRecord) {
@@ -383,53 +412,86 @@ function commitPriceEdit(item: ItemRecord) {
 
             <!-- Right: qty, price, payer, delete -->
             <div class="flex flex-wrap items-center gap-2.5 pl-7 sm:pl-0 shrink-0">
-              <!-- Qty -->
+              <!-- Qty (click number to type from keyboard, +/- instant) -->
               <div class="inline-flex items-center rounded-lg border border-surface-4 bg-surface-3 h-8">
                 <button
                   type="button"
                   aria-label="Уменьшить количество"
-                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast disabled:opacity-35"
+                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast active:scale-90 disabled:opacity-35 select-none transition-transform duration-75"
                   :disabled="item.quantity <= minForUnit(item.unit || 'шт')"
                   @click="changeQty(item, -1)"
                 >
                   <Minus class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
                 </button>
-                <span class="px-1.5 font-mono text-xs text-contrast tabular-figures min-w-[3.25rem] text-center">
+                <input
+                  v-if="editingQtyId === item.id"
+                  v-model="editingQtyVal"
+                  type="text"
+                  inputmode="decimal"
+                  autofocus
+                  class="w-16 h-7 px-1 bg-surface-2 rounded text-contrast font-mono text-xs text-center tabular-figures focus:outline-none"
+                  @focus="($event.target as HTMLInputElement)?.select()"
+                  @blur="commitQtyEdit(item)"
+                  @keydown.enter="commitQtyEdit(item)"
+                  @keydown.esc="editingQtyId = null"
+                />
+                <button
+                  v-else
+                  type="button"
+                  class="px-1.5 h-8 font-mono text-xs text-contrast tabular-figures min-w-[3.5rem] text-center hover:bg-surface-4/50 transition-colors"
+                  title="Нажми, чтобы ввести количество с клавиатуры"
+                  @click="startQtyEdit(item)"
+                >
                   {{ item.quantity }} {{ item.unit || 'шт' }}
-                </span>
+                </button>
                 <button
                   type="button"
                   aria-label="Увеличить количество"
-                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast"
+                  class="h-8 w-7 flex items-center justify-center text-secondary hover:text-contrast active:scale-90 select-none transition-transform duration-75"
                   @click="changeQty(item, 1)"
                 >
                   <Plus class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
                 </button>
               </div>
 
-              <!-- Price -->
-              <div class="min-w-[5.5rem] text-right">
-                <input
+              <!-- Price: total + separate editable unit price -->
+              <div class="min-w-[6.5rem] text-right">
+                <div
                   v-if="editingPriceId === item.id"
-                  v-model="editingPriceVal"
-                  type="number"
-                  min="0"
-                  step="1"
-                  autofocus
-                  class="w-24 h-8 px-2 rounded-lg bg-surface-3 border border-surface-5 text-contrast font-mono text-xs text-right tabular-figures focus:outline-none"
-                  @blur="commitPriceEdit(item)"
-                  @keydown.enter="commitPriceEdit(item)"
-                  @keydown.esc="editingPriceId = null"
-                />
+                  class="inline-flex items-center gap-1 rounded-lg bg-surface-3 border border-surface-5 px-2 h-8"
+                >
+                  <input
+                    v-model="editingPriceVal"
+                    type="text"
+                    inputmode="decimal"
+                    autofocus
+                    class="w-16 bg-transparent text-contrast font-mono text-xs text-right tabular-figures focus:outline-none"
+                    @focus="($event.target as HTMLInputElement)?.select()"
+                    @blur="commitPriceEdit(item)"
+                    @keydown.enter="commitPriceEdit(item)"
+                    @keydown.esc="editingPriceId = null"
+                  />
+                  <span class="text-[10px] font-mono text-secondary shrink-0">
+                    {{ unitPriceSuffix(item.unit || 'шт') }}
+                  </span>
+                </div>
                 <button
                   v-else
                   type="button"
-                  class="h-8 px-2 rounded-lg hover:bg-surface-3 font-mono text-xs tabular-figures transition-colors duration-150"
+                  class="px-2 py-0.5 rounded-lg hover:bg-surface-3 font-mono tabular-figures transition-colors duration-150 inline-flex flex-col items-end leading-tight"
                   :class="item.price > 0 ? 'text-contrast' : 'text-secondary'"
-                  title="Изменить цену"
+                  :title="`Изменить цену (${unitPriceSuffix(item.unit || 'шт')})`"
                   @click="startPriceEdit(item)"
                 >
-                  {{ item.price > 0 ? formatRub(calcItemLineTotal(item)) : 'Цена' }}
+                  <span class="text-xs font-medium">
+                    {{ item.price > 0 ? formatRub(calcItemLineTotal(item)) : 'Цена' }}
+                  </span>
+                  <span
+                    v-if="item.price > 0 && (item.unit === 'шт' || item.unit === 'кг' || item.unit === 'л')"
+                    class="text-[10px] text-secondary"
+                  >
+                    {{ formatRub(item.price) }}/{{ item.unit || 'шт' }}
+                  </span>
                 </button>
               </div>
 
