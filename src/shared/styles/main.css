@@ -115,3 +115,12 @@
 .drubken-shaking {
   animation: drubken-screen-shake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

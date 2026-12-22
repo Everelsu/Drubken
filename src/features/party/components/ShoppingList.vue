@@ -275,13 +275,13 @@ function commitPriceEdit(item: ItemRecord) {
       </div>
     </div>
 
-    <!-- Filter bar: Store + Author + Time sort -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-1.5">
+    <!-- Filter bar: Store + Author + Time sort (clean horizontal scroll on mobile) -->
+    <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
         <button
           type="button"
           :aria-pressed="selectedStore === 'all'"
-          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150"
+          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors duration-150"
           :class="
             selectedStore === 'all'
               ? 'bg-surface-3 text-contrast border-surface-5'
@@ -298,7 +298,7 @@ function commitPriceEdit(item: ItemRecord) {
           :key="storeId"
           type="button"
           :aria-pressed="selectedStore === storeId"
-          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150"
+          class="h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors duration-150"
           :class="
             selectedStore === storeId
               ? 'bg-surface-3 text-contrast border-surface-5'
@@ -315,11 +315,11 @@ function commitPriceEdit(item: ItemRecord) {
       </div>
 
       <!-- Author filter & time sort -->
-      <div class="flex flex-wrap items-center gap-1.5">
-        <div v-if="participants.length > 1" class="flex flex-wrap items-center gap-1">
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+        <template v-if="participants.length > 1">
           <button
             type="button"
-            class="h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors duration-150"
+            class="h-8 px-2.5 rounded-lg border text-xs font-medium shrink-0 whitespace-nowrap transition-colors duration-150"
             :class="
               selectedAuthor === 'all'
                 ? 'bg-surface-3 text-contrast border-surface-5'
@@ -333,7 +333,7 @@ function commitPriceEdit(item: ItemRecord) {
             v-for="p in participants"
             :key="p.id"
             type="button"
-            class="h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors duration-150"
+            class="h-8 px-2.5 rounded-lg border text-xs font-medium shrink-0 whitespace-nowrap transition-colors duration-150"
             :class="
               selectedAuthor === p.id
                 ? 'bg-surface-3 text-contrast border-surface-5'
@@ -343,11 +343,11 @@ function commitPriceEdit(item: ItemRecord) {
           >
             {{ p.name }}
           </button>
-        </div>
+        </template>
 
         <button
           type="button"
-          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-xs text-primary hover:text-contrast inline-flex items-center gap-1.5 transition-colors duration-150"
+          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-2 hover:bg-surface-3 text-xs text-primary hover:text-contrast inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors duration-150"
           @click="timeOrder = timeOrder === 'newest' ? 'oldest' : 'newest'"
         >
           <ArrowDownUp class="h-3.5 w-3.5 text-secondary" :stroke-width="1.5" aria-hidden="true" />
@@ -471,8 +471,8 @@ function commitPriceEdit(item: ItemRecord) {
               </div>
             </div>
 
-            <!-- Right: qty, price, payer, delete -->
-            <div class="flex flex-wrap items-center gap-2.5 pl-7 sm:pl-0 shrink-0">
+            <!-- Right: qty, price, delete (single aligned row on mobile) -->
+            <div class="flex items-center justify-between sm:justify-end gap-2.5 pl-7 sm:pl-0 shrink-0">
               <!-- Qty (click number to type from keyboard, +/- instant) -->
               <div class="inline-flex items-center rounded-lg border border-surface-4 bg-surface-3 h-8">
                 <button

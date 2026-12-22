@@ -164,7 +164,7 @@ defineExpose({ open })
         </div>
         <div class="rounded-lg border border-surface-4 bg-surface-2 px-3.5 py-2.5">
           <div class="text-[11px] text-secondary">Обняли</div>
-          <div class="text-lg font-mono font-medium text-green tabular-figures mt-0.5">
+          <div class="text-lg font-mono font-medium text-pink tabular-figures mt-0.5">
             {{ profile.stats.hugsReceived }}
           </div>
         </div>

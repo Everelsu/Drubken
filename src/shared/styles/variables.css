@@ -39,6 +39,8 @@ html {
   --color-green-highlight: rgba(22, 128, 73, 0.1);
   --color-blue: #2563eb;
   --color-blue-highlight: rgba(37, 99, 235, 0.1);
+  --color-pink: #d64085;
+  --color-pink-highlight: rgba(214, 64, 133, 0.11);
 
   --shadow-card: 0 1px 2px rgba(31, 27, 22, 0.05);
   --shadow-floating: 0 12px 32px rgba(31, 27, 22, 0.12);
@@ -82,6 +84,8 @@ html {
   --color-green-highlight: rgba(76, 195, 138, 0.13);
   --color-blue: #5c98e8;
   --color-blue-highlight: rgba(92, 152, 232, 0.13);
+  --color-pink: #f472b6;
+  --color-pink-highlight: rgba(244, 114, 182, 0.14);
 
   /* Depth on dark comes from surface steps + hairlines, not drop shadows */
   --shadow-card: none;

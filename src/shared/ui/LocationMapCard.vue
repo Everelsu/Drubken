@@ -97,14 +97,14 @@ onBeforeUnmount(destroyMap)
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap text-xs shrink-0 pb-0.5 sm:pb-0">
         <a
           v-for="link in links"
           :key="link.id"
           :href="link.href"
           :target="link.external ? '_blank' : undefined"
           :rel="link.external ? 'noopener noreferrer' : undefined"
-          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-3 hover:border-surface-5 text-primary hover:text-contrast inline-flex items-center gap-1 transition-colors duration-150"
+          class="h-8 px-2.5 rounded-lg border border-surface-4 bg-surface-3 hover:border-surface-5 text-primary hover:text-contrast inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors duration-150"
         >
           <span>{{ link.label }}</span>
           <ExternalLink class="h-3 w-3 text-secondary" :stroke-width="1.5" aria-hidden="true" />
@@ -113,7 +113,7 @@ onBeforeUnmount(destroyMap)
         <button
           v-if="hasCoords"
           type="button"
-          class="h-8 px-2.5 rounded-lg border border-surface-4 hover:bg-surface-3 text-secondary hover:text-contrast transition-colors duration-150"
+          class="h-8 px-2.5 rounded-lg border border-surface-4 hover:bg-surface-3 text-secondary hover:text-contrast shrink-0 whitespace-nowrap transition-colors duration-150"
           @click="showMap = !showMap"
         >
           {{ showMap ? 'Скрыть' : 'Карта' }}

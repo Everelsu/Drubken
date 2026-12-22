@@ -54,6 +54,10 @@ const config: Config = {
           DEFAULT: 'var(--color-blue)',
           highlight: 'var(--color-blue-highlight)',
         },
+        pink: {
+          DEFAULT: 'var(--color-pink)',
+          highlight: 'var(--color-pink-highlight)',
+        },
         checkbox: {
           bg: 'var(--color-checkbox-bg)',
         },

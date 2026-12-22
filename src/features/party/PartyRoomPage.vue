@@ -808,7 +808,7 @@ async function handleSaveRoom() {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
             <IconButton
               v-if="notifSupported"
               type="base"
@@ -820,12 +820,22 @@ async function handleSaveRoom() {
               <BellOff v-else class="h-4 w-4 text-secondary" :stroke-width="1.5" aria-hidden="true" />
             </IconButton>
 
-            <Button type="base" size="md" @click="copyModal?.open(activeTab === 'split' ? 'transfers' : 'items')">
+            <Button
+              type="base"
+              size="md"
+              class="flex-1 sm:flex-none justify-center"
+              @click="copyModal?.open(activeTab === 'split' ? 'transfers' : 'items')"
+            >
               <ListChecks class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
-              Скопировать...
+              Скопировать
             </Button>
 
-            <Button type="colored" size="md" @click="copyShareLink">
+            <Button
+              type="colored"
+              size="md"
+              class="flex-1 sm:flex-none justify-center"
+              @click="copyShareLink"
+            >
               <Check v-if="copiedLink" class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
               <Copy v-else class="h-4 w-4" :stroke-width="1.5" aria-hidden="true" />
               {{ copiedLink ? 'Скопировано' : 'Ссылка' }}
@@ -833,167 +843,180 @@ async function handleSaveRoom() {
           </div>
         </div>
 
-        <!-- Participants row -->
-        <div class="flex flex-wrap items-center gap-2 text-xs text-secondary">
-          <span>Участники</span>
-          <button
-            v-for="p in snapshot.participants"
-            :key="p.id"
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 transition-colors duration-150 hover:border-surface-5 hover:text-contrast"
-            :class="
-              p.id === currentParticipant?.id
-                ? 'border-surface-5 bg-surface-3 text-contrast'
-                : 'border-surface-4 bg-surface-2 text-primary'
-            "
-            title="Открыть профиль"
-            @click="profileModal?.open({ participant: p })"
-          >
-            <UserAvatar
-              :name="p.name"
-              :avatar-url="p.avatarUrl"
-              :color="p.avatarColor"
-              size="xs"
-            />
-            <span>{{ p.name }}</span>
-            <span
-              v-if="p.id === adminParticipant?.id"
-              class="text-[10px] font-mono text-brand border-l border-surface-4 pl-1.5"
-            >
-              админ
-            </span>
-            <span
-              v-if="p.status && PARTICIPANT_STATUS_META[p.status]"
-              class="inline-flex items-center gap-1 text-[10px] text-secondary border-l border-surface-4 pl-1.5"
-            >
-              <span
-                class="h-1.5 w-1.5 rounded-full shrink-0"
-                :class="PARTICIPANT_STATUS_META[p.status].dotClass"
-                aria-hidden="true"
-              />
-              <span>{{ PARTICIPANT_STATUS_META[p.status].label }}</span>
-              <span v-if="p.eta" class="font-mono text-contrast/80">· {{ p.eta }}</span>
-            </span>
-          </button>
+        <!-- Unified Company Card: Participants, Status, Actions, Scoreboard (no line-wrap mess) -->
+        <div class="card-surface divide-y divide-surface-4 overflow-hidden">
+          <!-- Row 1: Participants -->
+          <div class="px-3.5 py-3 sm:px-4 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="text-secondary">
+                Участники
+                <span class="font-mono text-contrast/80 ml-1 tabular-figures">
+                  {{ snapshot.participants.length }}
+                </span>
+              </span>
+              <button
+                v-if="canTransferAdmin"
+                type="button"
+                class="inline-flex items-center gap-1 text-xs text-secondary hover:text-contrast transition-colors duration-150"
+                title="Передать права админа другому участнику"
+                @click="transferAdminModal?.show()"
+              >
+                <Crown class="h-3.5 w-3.5 text-brand" :stroke-width="1.5" aria-hidden="true" />
+                <span>Передать админа</span>
+              </button>
+            </div>
 
-          <button
-            v-if="canTransferAdmin"
-            type="button"
-            class="inline-flex items-center gap-1 rounded-md border border-surface-4 bg-surface-2 hover:border-surface-5 px-2 py-1 text-xs text-secondary hover:text-contrast transition-colors duration-150"
-            title="Передать права админа другому участнику"
-            @click="transferAdminModal?.show()"
-          >
-            <Crown class="h-3 w-3 text-brand" :stroke-width="1.5" aria-hidden="true" />
-            <span>Передать админа</span>
-          </button>
-
-          <div
-            v-if="effectiveSlapTarget"
-            class="inline-flex items-center rounded-md border border-surface-4 bg-surface-2 overflow-hidden"
-          >
-            <select
-              v-if="snapshot.participants.length > 1"
-              :value="effectiveSlapTarget.id"
-              aria-label="Выбрать участника"
-              class="h-7 bg-transparent pl-2 pr-1 text-xs text-contrast focus:outline-none cursor-pointer border-r border-surface-4"
-              @change="slapTargetId = ($event.target as HTMLSelectElement).value"
-            >
-              <option
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
+              <button
                 v-for="p in snapshot.participants"
                 :key="p.id"
-                :value="p.id"
-                class="bg-surface-2 text-contrast"
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs shrink-0 whitespace-nowrap transition-colors duration-150 hover:border-surface-5 hover:text-contrast"
+                :class="
+                  p.id === currentParticipant?.id
+                    ? 'border-surface-5 bg-surface-3 text-contrast'
+                    : 'border-surface-4 bg-surface-2 text-primary'
+                "
+                title="Открыть профиль"
+                @click="profileModal?.open({ participant: p })"
               >
-                {{ p.name }}{{ p.id === adminParticipant?.id ? ' (админ)' : '' }}
-              </option>
-            </select>
-            <button
-              type="button"
-              :disabled="slapRemainingSec > 0 || slapping"
-              class="inline-flex items-center gap-1 px-2.5 h-7 text-xs font-medium transition-colors duration-150 border-r border-surface-4"
-              :class="
-                slapRemainingSec > 0
-                  ? 'text-secondary cursor-not-allowed font-mono tabular-figures'
-                  : 'text-red hover:bg-red/15'
-              "
-              :title="
-                slapRemainingSec > 0
-                  ? `Подожди ${slapRemainingSec} сек`
-                  : `Пиздануть по ${effectiveSlapTarget.name}`
-              "
-              @click="handleSocialAction('slap')"
-            >
-              <Hand class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
-              <span>{{ slapRemainingSec > 0 ? `КД ${slapRemainingSec}с` : 'Пиздануть' }}</span>
-            </button>
-            <button
-              type="button"
-              :disabled="slapRemainingSec > 0 || slapping"
-              class="inline-flex items-center gap-1 px-2.5 h-7 text-xs font-medium transition-colors duration-150"
-              :class="
-                slapRemainingSec > 0
-                  ? 'text-secondary cursor-not-allowed opacity-50'
-                  : 'text-green hover:bg-green/15'
-              "
-              :title="
-                slapRemainingSec > 0
-                  ? `Подожди ${slapRemainingSec} сек`
-                  : `Обнять ${effectiveSlapTarget.name}`
-              "
-              @click="handleSocialAction('hug')"
-            >
-              <Heart class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
-              <span>Обнять</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Current participant status selector + room slap/hug scoreboard -->
-        <div
-          v-if="currentParticipant || snapshot.actionStats.length > 0"
-          class="flex flex-wrap items-center justify-between gap-2.5 text-xs"
-        >
-          <div v-if="currentParticipant" class="flex flex-wrap items-center gap-1.5">
-            <span class="text-secondary">Мой статус</span>
-            <button
-              v-for="opt in STATUS_OPTIONS"
-              :key="opt.value"
-              type="button"
-              class="inline-flex items-center gap-1.5 h-7 px-2 rounded-md border text-[11px] transition-colors duration-150"
-              :class="
-                currentParticipant.status === opt.value
-                  ? 'border-surface-5 bg-surface-3 text-contrast font-medium'
-                  : 'border-surface-4 bg-surface-2/60 text-secondary hover:text-contrast'
-              "
-              @click="handleSetMyStatus(opt.value)"
-            >
-              <span class="h-1.5 w-1.5 rounded-full" :class="opt.dotClass" aria-hidden="true" />
-              <span>{{ opt.label }}</span>
-            </button>
-            <input
-              v-if="currentParticipant.status && currentParticipant.status !== 'cant'"
-              :value="etaDraft"
-              type="text"
-              maxlength="40"
-              placeholder="к 21:00 / +15м"
-              class="h-7 w-28 px-2 rounded-md border border-surface-4 bg-surface-2 text-[11px] text-contrast placeholder:text-secondary focus:outline-none focus:border-surface-5"
-              @input="handleEtaInput(($event.target as HTMLInputElement).value)"
-            />
+                <UserAvatar
+                  :name="p.name"
+                  :avatar-url="p.avatarUrl"
+                  :color="p.avatarColor"
+                  size="xs"
+                />
+                <span class="font-medium">{{ p.name }}</span>
+                <span
+                  v-if="p.id === adminParticipant?.id"
+                  class="text-[10px] font-mono text-brand border-l border-surface-4 pl-1.5"
+                >
+                  админ
+                </span>
+                <span
+                  v-if="p.status && PARTICIPANT_STATUS_META[p.status]"
+                  class="inline-flex items-center gap-1 text-[11px] text-secondary border-l border-surface-4 pl-1.5"
+                >
+                  <span
+                    class="h-1.5 w-1.5 rounded-full shrink-0"
+                    :class="PARTICIPANT_STATUS_META[p.status].dotClass"
+                    aria-hidden="true"
+                  />
+                  <span>{{ PARTICIPANT_STATUS_META[p.status].label }}</span>
+                  <span v-if="p.eta" class="font-mono text-contrast/80">· {{ p.eta }}</span>
+                </span>
+              </button>
+            </div>
           </div>
 
+          <!-- Row 2: Two clean columns on desktop, stacked cleanly on mobile -->
+          <div class="grid grid-cols-1 lg:grid-cols-[1fr_auto] divide-y lg:divide-y-0 lg:divide-x divide-surface-4">
+            <!-- Left: My Status -->
+            <div v-if="currentParticipant" class="px-3.5 py-2.5 sm:px-4 flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              <span class="text-[11px] text-secondary shrink-0">Мой статус</span>
+              <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+                <button
+                  v-for="opt in STATUS_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11px] shrink-0 whitespace-nowrap transition-colors duration-150"
+                  :class="
+                    currentParticipant.status === opt.value
+                      ? 'border-surface-5 bg-surface-3 text-contrast font-medium'
+                      : 'border-surface-4 bg-surface-1/60 text-secondary hover:text-contrast'
+                  "
+                  @click="handleSetMyStatus(opt.value)"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full shrink-0" :class="opt.dotClass" aria-hidden="true" />
+                  <span>{{ opt.label }}</span>
+                </button>
+              </div>
+              <input
+                v-if="currentParticipant.status && currentParticipant.status !== 'cant'"
+                :value="etaDraft"
+                type="text"
+                maxlength="40"
+                placeholder="к 21:00 / +15м"
+                class="h-7 w-full sm:w-28 px-2.5 rounded-md border border-surface-4 bg-surface-1 text-[11px] text-contrast placeholder:text-secondary focus:outline-none focus:border-surface-5 shrink-0"
+                @input="handleEtaInput(($event.target as HTMLInputElement).value)"
+              />
+            </div>
+
+            <!-- Right: Slap / Hug action bar -->
+            <div v-if="effectiveSlapTarget" class="px-3.5 py-2.5 sm:px-4 flex items-center">
+              <div class="flex items-center w-full lg:w-auto rounded-lg border border-surface-4 bg-surface-1/70 overflow-hidden">
+                <select
+                  v-if="snapshot.participants.length > 1"
+                  :value="effectiveSlapTarget.id"
+                  aria-label="Выбрать участника"
+                  class="h-8 flex-1 lg:flex-none lg:max-w-[10.5rem] min-w-0 bg-transparent pl-2.5 pr-1.5 text-xs text-contrast focus:outline-none cursor-pointer border-r border-surface-4 truncate"
+                  @change="slapTargetId = ($event.target as HTMLSelectElement).value"
+                >
+                  <option
+                    v-for="p in snapshot.participants"
+                    :key="p.id"
+                    :value="p.id"
+                    class="bg-surface-2 text-contrast"
+                  >
+                    {{ p.name }}{{ p.id === adminParticipant?.id ? ' (админ)' : '' }}
+                  </option>
+                </select>
+                <button
+                  type="button"
+                  :disabled="slapRemainingSec > 0 || slapping"
+                  class="inline-flex items-center justify-center gap-1.5 px-3 h-8 text-xs font-medium shrink-0 transition-colors duration-150 border-r border-surface-4"
+                  :class="
+                    slapRemainingSec > 0
+                      ? 'text-secondary cursor-not-allowed font-mono tabular-figures'
+                      : 'text-red hover:bg-red/15'
+                  "
+                  :title="
+                    slapRemainingSec > 0
+                      ? `Подожди ${slapRemainingSec} сек`
+                      : `Пиздануть по ${effectiveSlapTarget.name}`
+                  "
+                  @click="handleSocialAction('slap')"
+                >
+                  <Hand class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+                  <span>{{ slapRemainingSec > 0 ? `КД ${slapRemainingSec}с` : 'Пиздануть' }}</span>
+                </button>
+                <button
+                  type="button"
+                  :disabled="slapRemainingSec > 0 || slapping"
+                  class="inline-flex items-center justify-center gap-1.5 px-3 h-8 text-xs font-medium shrink-0 transition-colors duration-150"
+                  :class="
+                    slapRemainingSec > 0
+                      ? 'text-secondary cursor-not-allowed opacity-50'
+                      : 'text-pink hover:bg-pink/15'
+                  "
+                  :title="
+                    slapRemainingSec > 0
+                      ? `Подожди ${slapRemainingSec} сек`
+                      : `Обнять ${effectiveSlapTarget.name}`
+                  "
+                  @click="handleSocialAction('hug')"
+                >
+                  <Heart class="h-3.5 w-3.5" :stroke-width="1.5" aria-hidden="true" />
+                  <span>Обнять</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 3: Compact room scoreboard (only if any slaps/hugs happened) -->
           <div
             v-if="snapshot.actionStats.length > 0"
-            class="flex flex-wrap items-center gap-2 text-[11px] text-secondary"
+            class="px-3.5 py-2 sm:px-4 bg-surface-1/40 flex items-center gap-2 overflow-x-auto no-scrollbar text-[11px] text-secondary"
           >
-            <span>Счёт:</span>
+            <span class="shrink-0">Счёт</span>
             <span
-              v-for="st in snapshot.actionStats.slice(0, 4)"
+              v-for="st in snapshot.actionStats"
               :key="st.participantId"
-              class="inline-flex items-center gap-1.5 rounded border border-surface-4 bg-surface-2 px-2 py-0.5 font-mono"
+              class="inline-flex items-center gap-1.5 rounded-md border border-surface-4 bg-surface-2 px-2 py-0.5 font-mono shrink-0 whitespace-nowrap"
             >
               <span class="font-sans text-primary">{{ st.name }}</span>
               <span v-if="st.slaps > 0" class="text-red" title="Отпиздили">{{ st.slaps }} уд.</span>
-              <span v-if="st.hugs > 0" class="text-green" title="Обняли">{{ st.hugs }} обн.</span>
+              <span v-if="st.hugs > 0" class="text-pink" title="Обняли">{{ st.hugs }} обн.</span>
             </span>
           </div>
         </div>
@@ -1100,17 +1123,17 @@ async function handleSaveRoom() {
       <div
         v-if="slappedBanner"
         class="fixed inset-0 z-[2000] flex items-center justify-center p-4 backdrop-blur-[2px]"
-        :class="slappedBanner.slapCount > 0 ? 'bg-red/30' : 'bg-green/20'"
+        :class="slappedBanner.slapCount > 0 ? 'bg-red/30' : 'bg-pink/20'"
         @click="slappedBanner = null"
       >
         <div
           class="max-w-md w-full rounded-xl border-2 bg-surface-1 px-6 py-6 text-center shadow-2xl flex flex-col items-center gap-3.5"
-          :class="slappedBanner.slapCount > 0 ? 'border-red' : 'border-green'"
+          :class="slappedBanner.slapCount > 0 ? 'border-red' : 'border-pink'"
           @click.stop
         >
           <div
             class="text-xs font-mono uppercase tracking-wider"
-            :class="slappedBanner.slapCount > 0 ? 'text-red' : 'text-green'"
+            :class="slappedBanner.slapCount > 0 ? 'text-red' : 'text-pink'"
           >
             <template v-if="slappedBanner.offline">
               Пока тебя не было · событий: {{ slappedBanner.totalCount }}
@@ -1151,7 +1174,7 @@ async function handleSaveRoom() {
               <span class="text-contrast font-medium">{{ row.name }}</span>
               <span class="font-mono tabular-figures flex items-center gap-2">
                 <span v-if="row.slaps > 0" class="text-red">{{ row.slaps }} уд.</span>
-                <span v-if="row.hugs > 0" class="text-green">{{ row.hugs }} обн.</span>
+                <span v-if="row.hugs > 0" class="text-pink">{{ row.hugs }} обн.</span>
               </span>
             </div>
           </div>
